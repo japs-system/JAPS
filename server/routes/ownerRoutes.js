@@ -18,6 +18,11 @@ const {
 } = require("../services/forecast/buildForecast");
 const { buildInsights } = require("../services/insights/buildInsights");
 const { findRemittanceDetail } = require("../services/remittance/findRemittanceDetail");
+const {
+  aggregateDailyBusTotals,
+  dailyCrewName,
+  dailyExpenseAmount,
+} = require("../utils/dailyReport");
 
 // Date columns can come back as "YYYY-MM-DD" strings or Date objects.
 const dateKey = (d) =>
@@ -753,7 +758,6 @@ router.get("/forecast", async (req, res) => {
 // ═══════════════════════════════════════════════════════════════════════════
 const isDay = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const num = (v) => Number(v) || 0;
-const fullName = (u) => (u ? `${u.first_name} ${u.last_name}` : "");
 
 async function loadReport(from, to) {
   const rows = await Remittance.findAll({
@@ -797,7 +801,7 @@ const EXPENSE_COLUMNS = [
   ["parking", "Parking"],
   ["ppa", "PPA"],
   ["washing", "Bus Washing"],
-  ["diesel", "Diesel / Fuel"],
+  ["diesel", "Diesel (Half)"],
   ["caller_grand_terminal", "Caller (Grand Terminal)"],
   ["caller_calamba_terminal", "Caller (Calamba Terminal)"],
   ["miscellaneous", "Miscellaneous"],
@@ -807,19 +811,20 @@ function buildDailySheet(wb, buses, rows, busesWithTrips) {
   const PESO = '#,##0.00';
   const ws = wb.addWorksheet("Daily Report", {
     views: [{ state: "frozen", ySplit: 2 }],
-    pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    pageSetup: { orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
 
   const heads = [
-    "Bus No.", "Driver", "Conductor", "Collection", "Officer", "Toll Fee",
-    "Parking", "Bus Washing", "Diesel", "Remittance",
+    "Bus No.", "Driver", "Conductor", "Gross Income",
+    ...EXPENSE_COLUMNS.map(([, label]) => label),
+    "Remittance",
   ];
   const FIRST_DATA = 3;
   const hr = ws.getRow(2);
   heads.forEach((h, i) => (hr.getCell(i + 1).value = h));
-  hr.height = 24;
+  hr.height = 36;
   hr.eachCell((c) => {
-    c.font = { bold: true, size: 11, color: { argb: "FF0070C0" } };
+    c.font = { bold: true, size: 8, color: { argb: "FF0070C0" } };
     c.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
     c.border = {
       top: { style: "thin" },
@@ -829,47 +834,28 @@ function buildDailySheet(wb, buses, rows, busesWithTrips) {
     };
   });
 
-  [12, 20, 20, 16, 13, 13, 13, 15, 13, 16].forEach(
+  [7, 11, 11, 10, 8, 7, 7, 5, 8, 8, 9, 9, 9, 10].forEach(
     (width, i) => (ws.getColumn(i + 1).width = width),
   );
   const thin = { style: "thin", color: { argb: "FF9CA3AF" } };
   const box = { top: thin, bottom: thin, left: thin, right: thin };
-  const expensesByType = ["officer", "toll_fees", "parking", "washing", "diesel"];
-  const dailyByBus = new Map();
-  rows.forEach((r) => {
-    let totals = dailyByBus.get(r.bus_id);
-    if (!totals) {
-      totals = { collection: 0, remittance: 0, expenses: Object.fromEntries(expensesByType.map((type) => [type, 0])) };
-      dailyByBus.set(r.bus_id, totals);
-    }
-    totals.collection += num(r.net_gross);
-    if (r.cash_received !== null && r.cash_received !== undefined) {
-      totals.remittance += num(r.cash_received);
-    }
-    (r.RemittanceExpenses || []).forEach((expense) => {
-      if (Object.hasOwn(totals.expenses, expense.expense_type)) {
-        totals.expenses[expense.expense_type] += num(expense.amount);
-      }
-    });
-  });
+  const dailyByBus = aggregateDailyBusTotals(rows);
 
   buses.forEach((bus, idx) => {
     const hasTrip = busesWithTrips.has(bus.id);
     const totals = dailyByBus.get(bus.id) || {
-      collection: 0,
+      grossIncome: 0,
       remittance: 0,
-      expenses: Object.fromEntries(expensesByType.map((type) => [type, 0])),
+      expenses: Object.fromEntries(EXPENSE_COLUMNS.map(([type]) => [type, 0])),
     };
     const values = [
       bus.bus_number,
-      fullName(bus.assignedDriver),
-      fullName(bus.assignedConductor),
-      hasTrip ? totals.collection : "-",
-      hasTrip ? totals.expenses.officer : "-",
-      hasTrip ? totals.expenses.toll_fees : "-",
-      hasTrip ? totals.expenses.parking : "-",
-      hasTrip ? totals.expenses.washing : "-",
-      hasTrip ? totals.expenses.diesel : "-",
+      dailyCrewName(bus.assignedDriver),
+      dailyCrewName(bus.assignedConductor),
+      hasTrip ? totals.grossIncome : "-",
+      ...EXPENSE_COLUMNS.map(([type]) =>
+        hasTrip ? dailyExpenseAmount(totals, type) : "-",
+      ),
       hasTrip ? totals.remittance : "-",
     ];
     const row = ws.getRow(FIRST_DATA + idx);
@@ -877,6 +863,10 @@ function buildDailySheet(wb, buses, rows, busesWithTrips) {
       const c = row.getCell(i + 1);
       c.value = v;
       c.border = box;
+      c.font = { size: 8 };
+      if (i === 1 || i === 2) {
+        c.alignment = { vertical: "middle", wrapText: true };
+      }
       if (i >= 3) {
         c.numFmt = PESO;
         c.alignment = { horizontal: "right" };
