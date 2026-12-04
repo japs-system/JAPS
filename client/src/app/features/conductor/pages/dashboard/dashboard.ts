@@ -5,6 +5,7 @@ import { DatePipe, CurrencyPipe } from '@angular/common';
 import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
 import { TablePagination } from '../../../../shared/components/table-pagination/table-pagination';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 
 export interface Trip {
   id: number;
@@ -17,13 +18,7 @@ export interface Trip {
   ticket_number_start: string | null;
   ticket_number_end: string | null;
   BusModel?: { id: number; bus_number: string; plate_number: string; capacity: number };
-  Route?: {
-    id: number;
-    origin: string;
-    destination: string;
-    distance_km: number;
-    rate_per_km: number;
-  };
+  Route?: RouteSummary & { rate_per_km?: number };
   driver?: { id: number; first_name: string; last_name: string; employee_id: string };
 }
 
@@ -54,6 +49,7 @@ export class ConductorDashboard implements OnInit {
   private router = inject(Router);
 
   private readonly API = `${environment.apiUrl}/api/conductor`;
+  readonly routeDisplayName = routeDisplayName;
 
   trips = signal<Trip[]>([]);
   loading = signal(false);
@@ -137,8 +133,7 @@ export class ConductorDashboard implements OnInit {
       const matchSearch =
         !q ||
         String(t.trip_number).includes(q) ||
-        (t.Route?.origin ?? '').toLowerCase().includes(q) ||
-        (t.Route?.destination ?? '').toLowerCase().includes(q) ||
+        this.routeDisplayName(t.Route).toLowerCase().includes(q) ||
         (t.BusModel?.bus_number ?? '').toLowerCase().includes(q) ||
         (t.BusModel?.plate_number ?? '').toLowerCase().includes(q) ||
         (t.driver

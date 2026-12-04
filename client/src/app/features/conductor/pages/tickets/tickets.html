@@ -82,7 +82,7 @@
             </span>
           </div>
           <p class="text-sm font-medium text-gray-700 mb-0.5">
-            {{ ticket.Trip.Route.origin }} → {{ ticket.Trip.Route.destination }}
+            {{ routeDisplayName(ticket.Trip.Route) }}
           </p>
           <p class="text-xs text-gray-500 mb-1">
             Trip #{{ ticket.Trip.trip_number }} &bull; Bus
@@ -183,9 +183,9 @@
               <td class="px-5 py-3 font-medium text-gray-700">
                 <div
                   class="max-w-[240px] truncate"
-                  [title]="ticket.Trip.Route.origin + ' → ' + ticket.Trip.Route.destination"
+                  [title]="routeDisplayName(ticket.Trip.Route)"
                 >
-                  {{ ticket.Trip.Route.origin }} → {{ ticket.Trip.Route.destination }}
+                  {{ routeDisplayName(ticket.Trip.Route) }}
                 </div>
               </td>
               <td class="px-5 py-3">

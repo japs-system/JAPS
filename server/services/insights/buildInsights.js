@@ -114,11 +114,15 @@ const topRoute = ({ routeProfit }) => {
   if (routes.length === 0) return null;
 
   const best = routes[0];
+  const routeName =
+    best.route_type === "special"
+      ? `Special Trip — ${best.special_type || "Unspecified"}`
+      : `${best.origin} → ${best.destination}`;
 
   const message =
     routes.length > 1
-      ? `${best.origin} → ${best.destination} earned ${peso(best.revenue)} from ${best.trip_count} trips.`
-      : `${best.origin} → ${best.destination} earned ${peso(best.revenue)} from ${best.trip_count} completed trips.`;
+      ? `${routeName} earned ${peso(best.revenue)} from ${best.trip_count} trips.`
+      : `${routeName} earned ${peso(best.revenue)} from ${best.trip_count} completed trips.`;
 
   return {
     tone: "neutral",

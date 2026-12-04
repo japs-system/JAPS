@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { environment } from '../../../../../environments/environment';
 import { TablePagination } from '../../../../shared/components/table-pagination/table-pagination';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 import {
   TicketPassengerLine,
   passengerCategoryLabel,
@@ -31,11 +32,7 @@ interface Ticket {
       bus_number: string;
       plate_number: string;
     };
-    Route: {
-      id: number;
-      origin: string;
-      destination: string;
-    };
+    Route: RouteSummary;
     driver: {
       id: number;
       first_name: string;
@@ -61,6 +58,7 @@ type SortField = 'ticket_number' | 'issued_at' | 'fare' | 'category';
 export class TicketsPage implements OnInit {
   private http = inject(HttpClient);
   private readonly API = `${environment.apiUrl}/api/conductor`;
+  readonly routeDisplayName = routeDisplayName;
 
   private allTickets = signal<Ticket[]>([]);
   loading = signal(false);
@@ -86,8 +84,7 @@ export class TicketsPage implements OnInit {
       const matchSearch =
         !q ||
         t.ticket_number.toLowerCase().includes(q) ||
-        t.Trip.Route.origin.toLowerCase().includes(q) ||
-        t.Trip.Route.destination.toLowerCase().includes(q) ||
+        this.routeDisplayName(t.Trip.Route).toLowerCase().includes(q) ||
         t.Trip.BusModel.bus_number.toLowerCase().includes(q) ||
         t.Trip.BusModel.plate_number.toLowerCase().includes(q) ||
         t.Trip.driver.first_name.toLowerCase().includes(q) ||

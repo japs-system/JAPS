@@ -11,6 +11,7 @@ import {
   RemittanceTicket,
 } from '../../../../shared/components/remittance-trips-table/remittance-trips-table';
 import { expenseTypeLabel } from '../../../../shared/constants/expense-types';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 
 interface Remittance {
   id: number;
@@ -46,7 +47,7 @@ interface Remittance {
     grand_total: number;
     ticket_number_start: string | null;
     ticket_number_end: string | null;
-    Route: { origin: string; destination: string } | null;
+    Route: RouteSummary | null;
     // Loaded when the details panel is opened.
     Tickets?: RemittanceTicket[];
   }[];
@@ -65,7 +66,7 @@ interface Trip {
   driver_id: number;
   conductor_id: number;
   BusModel?: { id: number; bus_number: string; plate_number: string };
-  Route: { origin: string; destination: string } | null;
+  Route: RouteSummary | null;
   driver?: { id: number; first_name: string; last_name: string };
   conductor?: { id: number; first_name: string; last_name: string };
   Tickets?: RemittanceTicket[];
@@ -161,6 +162,7 @@ export class ConductorRemittancesPage implements OnInit {
   private alertService = inject(AlertService);
 
   private readonly API = `${environment.apiUrl}/api/conductor`;
+  readonly routeDisplayName = routeDisplayName;
 
   // ── Tab state ──
   activeTab = signal<Tab>('list');

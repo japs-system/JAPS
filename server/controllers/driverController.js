@@ -10,7 +10,10 @@ const getAssignedTrips = async (req, res) => {
       where: { driver_id: driverId },
       include: [
         { model: BusInfo, attributes: ['id', 'bus_number', 'plate_number', 'capacity'] },
-        { model: Route, attributes: ['id', 'origin', 'destination', 'distance_km'] },
+        {
+          model: Route,
+          attributes: ['id', 'route_type', 'special_type', 'origin', 'destination', 'distance_km'],
+        },
         { model: User, as: 'conductor', attributes: ['id', 'first_name', 'last_name', 'employee_id', 'contact_number'] },
       ],
       order: [['departure_time', 'DESC']],
@@ -62,7 +65,10 @@ const getRemittances = async (req, res) => {
             'ticket_number_start',
             'ticket_number_end',
           ],
-          include: [{ model: Route, attributes: ['origin', 'destination'] }],
+          include: [{
+            model: Route,
+            attributes: ['id', 'route_type', 'special_type', 'origin', 'destination'],
+          }],
         },
       ],
       order: [['submitted_at', 'DESC']],

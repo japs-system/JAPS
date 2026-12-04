@@ -359,7 +359,7 @@
                           >Trip #{{ t.trip_number }}</span
                         >
                         <span class="text-xs text-gray-500"
-                          >{{ t.Route?.origin }} → {{ t.Route?.destination }}</span
+                          >{{ routeDisplayName(t.Route) }}</span
                         >
                         @if (isManual(t)) {
                           <span

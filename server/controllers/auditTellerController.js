@@ -158,7 +158,10 @@ const getRemittanceById = async (req, res) => {
             "ticket_number_end",
           ],
           include: [
-            { model: Route, attributes: ["origin", "destination"] },
+            {
+              model: Route,
+              attributes: ["id", "route_type", "special_type", "origin", "destination"],
+            },
             {
               model: Ticket,
               attributes: [

@@ -20,6 +20,7 @@ const {
 const { OWNER_LEVEL_ROLES } = require("../middleware/auth");
 const { createNotification } = require("../services/notificationService");
 const { sendEmailBatch } = require("../utils/emailDelivery");
+const { routeLabel } = require("../utils/routeLabel");
 const {
   addCalendarDays,
   assignTripNumbersByManilaDay,
@@ -209,7 +210,10 @@ const getTrips = async (req, res) => {
     where: { departure_time: { [Op.gte]: start, [Op.lt]: endExclusive } },
     include: [
       { model: BusInfo, attributes: ["id", "bus_number", "plate_number", "status"] },
-      { model: Route, attributes: ["id", "origin", "destination"] },
+      {
+        model: Route,
+        attributes: ["id", "route_type", "special_type", "origin", "destination", "distance_km"],
+      },
       {
         model: User,
         as: "driver",
@@ -235,7 +239,7 @@ const notifyTripScheduled = async ({ bus_id, route_id, driver_id, conductor_id, 
     User.findByPk(conductor_id),
   ]);
   const busLabel = bus?.bus_number ?? String(bus_id);
-  const routeLabel = route ? `${route.origin} → ${route.destination}` : "";
+  const routeName = routeLabel(route);
 
   await sendEmailBatch(
     [driver, conductor]
@@ -247,7 +251,7 @@ const notifyTripScheduled = async ({ bus_id, route_id, driver_id, conductor_id, 
             name: fullName(user),
             tripNumber: trip_number,
             busLabel,
-            routeLabel,
+            routeLabel: routeName,
             departureTime: departure_time,
           }),
       })),
@@ -258,7 +262,7 @@ const notifyTripScheduled = async ({ bus_id, route_id, driver_id, conductor_id, 
     date: departure_time,
     driver,
     conductor,
-    trips: [{ tripNumber: trip_number, routeLabel, departureTime: departure_time }],
+    trips: [{ tripNumber: trip_number, routeLabel: routeName, departureTime: departure_time }],
   });
 
   // In-app notifications are independent of email delivery.
@@ -273,7 +277,7 @@ const notifyTripScheduled = async ({ bus_id, route_id, driver_id, conductor_id, 
           userId: person.id,
           type: "schedule_assigned",
           title: "New schedule assigned",
-          message: `Trip #${trip_number}${routeLabel ? " · " + routeLabel : ""} · Bus ${busLabel} on ${formatDate(departure_time)} at ${formatTime(departure_time)}.`,
+          message: `Trip #${trip_number}${routeName ? " · " + routeName : ""} · Bus ${busLabel} on ${formatDate(departure_time)} at ${formatTime(departure_time)}.`,
           link,
         }),
       ),
@@ -320,7 +324,7 @@ const notifyTripScheduleUpdated = async (before, after) => {
     User.findAll({ where: { role: OWNER_LEVEL_ROLES, is_active: true } }),
   ]);
   const busLabel = bus?.bus_number ?? String(after.bus_id);
-  const routeLabel = route ? `${route.origin} → ${route.destination}` : "";
+  const routeName = routeLabel(route);
   const affectedCrew = new Map([
     [before.driver_id, "/driver/dashboard"],
     [before.conductor_id, "/conductor/trips"],
@@ -336,7 +340,7 @@ const notifyTripScheduleUpdated = async (before, after) => {
           name: fullName(user),
           busLabel,
           tripNumber: after.trip_number,
-          routeLabel,
+          routeLabel: routeName,
           driverName: driver ? fullName(driver) : "Unassigned",
           conductorName: conductor ? fullName(conductor) : "Unassigned",
           departureTime: after.departure_time,
@@ -352,7 +356,7 @@ const notifyTripScheduleUpdated = async (before, after) => {
           name: fullName(manager),
           busLabel,
           tripNumber: after.trip_number,
-          routeLabel,
+          routeLabel: routeName,
           driverName: driver ? fullName(driver) : "Unassigned",
           conductorName: conductor ? fullName(conductor) : "Unassigned",
           departureTime: after.departure_time,
@@ -368,7 +372,7 @@ const notifyTripScheduleUpdated = async (before, after) => {
             userId,
             type: "schedule_updated",
             title: "Schedule updated",
-            message: `Trip #${after.trip_number} · Bus ${busLabel}${routeLabel ? ` · ${routeLabel}` : ""} is now scheduled for ${formatDate(after.departure_time)} at ${formatTime(after.departure_time)}.`,
+            message: `Trip #${after.trip_number} · Bus ${busLabel}${routeName ? ` · ${routeName}` : ""} is now scheduled for ${formatDate(after.departure_time)} at ${formatTime(after.departure_time)}.`,
             link,
           })
         : Promise.resolve(),
@@ -588,7 +592,7 @@ const createTripsBulkInner = async (req, res) => {
         Route.findAll({ where: { id: created.map((t) => t.route_id) } }),
       ]);
       const busLabel = bus?.bus_number ?? String(bus_id);
-      const routeById = new Map(routes.map((r) => [r.id, `${r.origin} → ${r.destination}`]));
+      const routeById = new Map(routes.map((r) => [r.id, routeLabel(r)]));
       const tripSummaries = created.map((t) => ({
         tripNumber: t.trip_number,
         routeLabel: routeById.get(t.route_id) ?? "",

@@ -8,6 +8,7 @@ import { AlertService } from '../../../../core/services/alert.service';
 import { PrinterSetupService } from '../../../../core/services/printer-setup.service';
 import { environment } from '../../../../../environments/environment';
 import { TicketPassengerLine } from '../../../../shared/models/ticket.models';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 
 export interface Trip {
   id: number;
@@ -24,12 +25,7 @@ export interface Trip {
     plate_number: string;
     capacity: number;
   };
-  Route?: {
-    id: number;
-    origin: string;
-    destination: string;
-    distance_km: number;
-  };
+  Route?: RouteSummary;
 }
 
 export interface FareSettings {
@@ -87,8 +83,10 @@ export class TicketingPage implements OnInit {
   private fb = inject(FormBuilder);
 
   private readonly API = `${environment.apiUrl}/api/conductor`;
+  readonly routeDisplayName = routeDisplayName;
 
   trips = signal<Trip[]>([]);
+  specialTripCount = signal(0);
   selectedTripId = signal<number | null>(null);
   selectedTrip = computed(() => this.trips().find((t) => t.id === this.selectedTripId()) || null);
   ticketNumberPreview = computed(() => {
@@ -203,7 +201,16 @@ export class TicketingPage implements OnInit {
   loadTrips(callback?: () => void): void {
     this.http.get<Trip[]>(`${this.API}/trips`, { withCredentials: true }).subscribe({
       next: (data) => {
-        this.trips.set(data.filter((t) => t.status === 'ongoing'));
+        const ongoingTrips = data.filter((trip) => trip.status === 'ongoing');
+        this.specialTripCount.set(
+          ongoingTrips.filter((trip) => trip.Route?.route_type === 'special').length,
+        );
+        this.trips.set(
+          ongoingTrips.filter(
+            (trip) =>
+              trip.Route?.route_type !== 'special' && Number(trip.Route?.distance_km) > 0,
+          ),
+        );
         if (callback) callback();
       },
       error: () => this.alertService.error('Error', 'Failed to load assigned trips.'),
@@ -211,6 +218,11 @@ export class TicketingPage implements OnInit {
   }
 
   selectTrip(tripId: number): void {
+    if (!this.trips().some((trip) => trip.id === tripId)) {
+      this.selectedTripId.set(null);
+      this.routeStops.set([]);
+      return;
+    }
     this.selectedTripId.set(tripId);
     this.loadPassengerCounts(tripId);
     this.ticketForm.patchValue({ boarding_km: null, dropping_km: null });

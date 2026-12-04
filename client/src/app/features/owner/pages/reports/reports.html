@@ -3,6 +3,52 @@
     <h2 class="text-xl font-semibold text-gray-800">Reports</h2>
   </div>
 
+  <div class="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
+    <div>
+      <h3 class="text-base font-semibold text-gray-800">Single Bus Monthly Report</h3>
+      <p class="text-xs text-gray-500 mt-1">
+        Download daily gross income, expenses, remittance, and monthly totals for one bus.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-end gap-4">
+      <label class="block">
+        <span class="block text-xs font-medium text-gray-500 mb-1">Month</span>
+        <input
+          type="month"
+          [value]="monthlyMonth()"
+          (change)="onMonthlyMonth($event)"
+          class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E5AAA]/30"
+        />
+      </label>
+      <label class="block">
+        <span class="block text-xs font-medium text-gray-500 mb-1">Bus</span>
+        <select
+          [value]="selectedBusId()"
+          (change)="onMonthlyBus($event)"
+          [disabled]="busesLoading()"
+          class="min-w-52 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E5AAA]/30 disabled:bg-gray-100"
+        >
+          <option value="">Select a bus</option>
+          @for (bus of buses(); track bus.id) {
+            <option [value]="bus.id">{{ bus.bus_number }}</option>
+          }
+        </select>
+      </label>
+      <button
+        type="button"
+        (click)="downloadMonthlyBusReport()"
+        [disabled]="!monthlyMonth() || !selectedBusId() || monthlyDownloading() || busesLoading()"
+        class="inline-flex items-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors"
+      >
+        <i class="pi" [class]="monthlyDownloading() ? 'pi-spin pi-spinner' : 'pi-file-excel'"></i>
+        {{ monthlyDownloading() ? 'Preparing…' : 'Download Monthly Report' }}
+      </button>
+    </div>
+    @if (monthlyError()) {
+      <p class="text-sm text-red-600" role="alert">{{ monthlyError() }}</p>
+    }
+  </div>
+
   <!-- Date range -->
   <div class="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
     <div class="flex flex-wrap gap-2">

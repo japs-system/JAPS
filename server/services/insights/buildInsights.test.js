@@ -59,6 +59,23 @@ test("names the top route and the busiest hour", () => {
   assert.match(byTitle(insights, "Busiest boarding time").message, /7 AM/);
 });
 
+test("names special routes in the top-earning route insight", () => {
+  const insights = buildInsights({
+    routeProfit: [
+      {
+        route_type: "special",
+        special_type: "School Trip",
+        revenue: "6000",
+        trip_count: "12",
+      },
+    ],
+  });
+  assert.match(
+    byTitle(insights, "Top-earning route").message,
+    /Special Trip — School Trip earned ₱6,000 from 12 completed trips/,
+  );
+});
+
 test("does not report departure delays and still flags high cancellations", () => {
   const insights = buildInsights({
     tripsCompleted: 8,

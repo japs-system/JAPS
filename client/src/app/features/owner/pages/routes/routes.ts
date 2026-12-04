@@ -6,13 +6,9 @@ import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
 import { TablePagination } from '../../../../shared/components/table-pagination/table-pagination';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 
-export interface AppRoute {
-  id: number;
-  origin: string;
-  destination: string;
-  distance_km: number | null;
-}
+export interface AppRoute extends RouteSummary {}
 
 export interface FareRate {
   id: number;
@@ -41,6 +37,7 @@ export class Routes implements OnInit {
   private alertService = inject(AlertService);
 
   private readonly API = `${environment.apiUrl}/api/routes`;
+  readonly routeDisplayName = routeDisplayName;
 
   // ── Routes ────────────────────────────────────────────────────────────
   private allRoutes = signal<AppRoute[]>([]);
@@ -57,7 +54,7 @@ export class Routes implements OnInit {
   filtered = computed(() => {
     const q = this.search().toLowerCase().trim();
     return this.allRoutes().filter(
-      (r) => !q || r.origin.toLowerCase().includes(q) || r.destination.toLowerCase().includes(q),
+      (r) => !q || this.routeDisplayName(r).toLowerCase().includes(q),
     );
   });
 
@@ -110,12 +107,15 @@ export class Routes implements OnInit {
   pendingStopError = signal<string | null>(null);
 
   form: FormGroup = this.fb.group({
-    origin: ['', Validators.required],
-    destination: ['', Validators.required],
-    distance_km: [null, [Validators.required, Validators.min(0.01)]],
+    route_type: ['regular'],
+    special_type: [''],
+    origin: [''],
+    destination: [''],
+    distance_km: [null],
   });
 
   ngOnInit(): void {
+    this.updateRouteValidators('regular');
     this.loadRoutes();
   }
 
@@ -145,17 +145,30 @@ export class Routes implements OnInit {
 
   openAdd(): void {
     this.editingRoute.set(null);
-    this.form.reset();
+    this.form.reset({
+      route_type: 'regular',
+      special_type: '',
+      origin: '',
+      destination: '',
+      distance_km: null,
+    });
+    this.updateRouteValidators('regular');
     this.resetStopEditor([]);
     this.showModal.set(true);
   }
 
   openEdit(route: AppRoute): void {
     this.editingRoute.set(route);
-    this.form.patchValue(route);
+    this.form.patchValue({
+      ...route,
+      route_type: route.route_type ?? 'regular',
+      special_type: route.special_type ?? '',
+    });
+    this.updateRouteValidators(route.route_type ?? 'regular');
     this.resetStopEditor([]);
     this.showModal.set(true);
 
+    if (route.route_type === 'special') return;
     this.loadingModalStops.set(true);
     this.http
       .get<RouteStopPoint[]>(`${this.API}/${route.id}/stops`, { withCredentials: true })
@@ -170,6 +183,28 @@ export class Routes implements OnInit {
           this.pendingStopError.set('Could not load this route\'s stops.');
         },
       });
+  }
+
+  onRouteTypeChange(e: Event): void {
+    const type = (e.target as HTMLSelectElement).value;
+    this.updateRouteValidators(type);
+    if (type === 'special') this.resetStopEditor([]);
+  }
+
+  private updateRouteValidators(type: string): void {
+    const special = type === 'special';
+    const specialType = this.form.get('special_type')!;
+    const origin = this.form.get('origin')!;
+    const destination = this.form.get('destination')!;
+    const distance = this.form.get('distance_km')!;
+
+    specialType.setValidators(special ? [Validators.required] : []);
+    origin.setValidators(special ? [] : [Validators.required]);
+    destination.setValidators(special ? [] : [Validators.required]);
+    distance.setValidators(special ? [] : [Validators.required, Validators.min(0.01)]);
+    for (const control of [specialType, origin, destination, distance]) {
+      control.updateValueAndValidity({ emitEvent: false });
+    }
   }
 
   private resetStopEditor(stops: RouteStopPoint[]): void {
@@ -243,6 +278,7 @@ export class Routes implements OnInit {
 
   /** Validates the whole working stop list against the (possibly changed) route distance. */
   private validatePendingStops(): string | null {
+    if (this.form.get('route_type')?.value === 'special') return null;
     if (this.newStopName().trim() || this.newStopKm() !== null) {
       return 'Add or clear the stop you are still typing before saving.';
     }
@@ -276,7 +312,7 @@ export class Routes implements OnInit {
       return;
     }
 
-    this.http.post<AppRoute>(this.API, this.form.value, { withCredentials: true }).subscribe({
+    this.http.post<AppRoute>(this.API, this.routePayload(), { withCredentials: true }).subscribe({
       next: async (route) => {
         const stopFailure = await this.runStopRequests(
           this.pendingStops().map((stop) => ({
@@ -289,12 +325,28 @@ export class Routes implements OnInit {
         } else {
           this.alertService.success('Saved', 'Route created.');
         }
+
         this.closeModal();
         this.loadRoutes();
       },
       error: (err) =>
         this.alertService.error('Error', err.error?.message ?? 'Something went wrong.'),
     });
+  }
+
+  private routePayload(): Record<string, unknown> {
+    if (this.form.get('route_type')?.value === 'special') {
+      return {
+        route_type: 'special',
+        special_type: String(this.form.get('special_type')?.value ?? '').trim(),
+      };
+    }
+    return {
+      route_type: 'regular',
+      origin: String(this.form.get('origin')?.value ?? '').trim(),
+      destination: String(this.form.get('destination')?.value ?? '').trim(),
+      distance_km: this.form.get('distance_km')?.value,
+    };
   }
 
   /** Runs stop requests in order, stopping at the first failure; returns its message. */
@@ -342,7 +394,7 @@ export class Routes implements OnInit {
 
     const updateRoute = async (): Promise<boolean> => {
       try {
-        await firstValueFrom(this.http.put<AppRoute>(url, this.form.value, opts));
+        await firstValueFrom(this.http.put<AppRoute>(url, this.routePayload(), opts));
         return true;
       } catch (err: any) {
         this.alertService.error('Error', err.error?.message ?? 'Something went wrong.');
@@ -400,6 +452,7 @@ export class Routes implements OnInit {
   }
 
   toggleStops(route: AppRoute): void {
+    if (route.route_type === 'special') return;
     if (this.expandedRouteId() === route.id) {
       this.expandedRouteId.set(null);
       return;

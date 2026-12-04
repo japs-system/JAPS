@@ -4,6 +4,7 @@ import { DatePipe } from '@angular/common';
 import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
 import { TablePagination } from '../../../../shared/components/table-pagination/table-pagination';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 
 export interface Trip {
   id: number;
@@ -17,12 +18,7 @@ export interface Trip {
     plate_number: string;
     capacity: number;
   };
-  Route?: {
-    id: number;
-    origin: string;
-    destination: string;
-    distance_km: number;
-  };
+  Route?: RouteSummary;
   conductor?: {
     id: number;
     first_name: string;
@@ -56,6 +52,7 @@ export class DriverDashboard implements OnInit {
   private alertService = inject(AlertService);
 
   private readonly API = `${environment.apiUrl}/api/driver`;
+  readonly routeDisplayName = routeDisplayName;
 
   trips = signal<Trip[]>([]);
   loading = signal(false);
@@ -134,8 +131,7 @@ export class DriverDashboard implements OnInit {
       const matchesSearch =
         !query ||
         String(trip.trip_number).includes(query) ||
-        (trip.Route?.origin ?? '').toLowerCase().includes(query) ||
-        (trip.Route?.destination ?? '').toLowerCase().includes(query) ||
+        this.routeDisplayName(trip.Route).toLowerCase().includes(query) ||
         (trip.BusModel?.bus_number ?? '').toLowerCase().includes(query) ||
         (trip.BusModel?.plate_number ?? '').toLowerCase().includes(query) ||
         (trip.conductor

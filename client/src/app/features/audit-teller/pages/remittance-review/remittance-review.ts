@@ -5,6 +5,7 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { NumericInput } from '../../../../shared/directives/numeric-input.directive';
 import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 import {
   TicketPassengerLine,
   passengerCategoryLabel,
@@ -45,7 +46,7 @@ interface RemittanceDetail {
     grand_total: number;
     ticket_number_start: string | null;
     ticket_number_end: string | null;
-    Route: { origin: string; destination: string } | null;
+    Route: RouteSummary | null;
     Tickets: TicketRecord[];
   }[];
 }
@@ -76,6 +77,7 @@ export class RemittanceReviewPage implements OnInit {
   private router = inject(Router);
   private alertService = inject(AlertService);
   private readonly API = `${environment.apiUrl}/api/audit-teller`;
+  readonly routeDisplayName = routeDisplayName;
 
   remittance = signal<RemittanceDetail | null>(null);
   loading = signal(true);

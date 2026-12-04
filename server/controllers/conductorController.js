@@ -20,6 +20,7 @@ const {
 } = require("../config/mailer");
 
 const { findRemittanceDetail } = require("../services/remittance/findRemittanceDetail");
+const { routeLabel } = require("../utils/routeLabel");
 const {
   isValidDateKey,
   manilaDateKey,
@@ -86,14 +87,17 @@ const notifyOwnersOfTrip = (trip, status, conductorId) =>
       const full = await Trip.findByPk(trip.id, {
         include: [
           { model: BusModel, attributes: ["bus_number"] },
-          { model: Route, attributes: ["origin", "destination"] },
+          {
+            model: Route,
+            attributes: ["id", "route_type", "special_type", "origin", "destination"],
+          },
           { model: User, as: "driver", attributes: ["first_name", "last_name"] },
           { model: User, as: "conductor", attributes: ["first_name", "last_name"] },
         ],
       });
       const conductor = full?.conductor ?? (await User.findByPk(conductorId));
 
-      const route = full?.Route ? `${full.Route.origin} → ${full.Route.destination}` : "";
+      const route = routeLabel(full?.Route);
       const bus = full?.BusModel?.bus_number ?? trip.bus_id;
 
       let extra = "";
@@ -171,7 +175,10 @@ const getAssignedTrips = async (req, res) => {
         },
         include: [
           { model: BusModel, attributes: ["id", "bus_number", "plate_number"] },
-          { model: Route, attributes: ["id", "origin", "destination"] },
+          {
+            model: Route,
+            attributes: ["id", "route_type", "special_type", "origin", "destination", "distance_km"],
+          },
           {
             model: Ticket,
             attributes: [
@@ -230,6 +237,8 @@ const getAssignedTrips = async (req, res) => {
           model: Route,
           attributes: [
             "id",
+            "route_type",
+            "special_type",
             "origin",
             "destination",
             "distance_km",
@@ -436,6 +445,7 @@ const findStopByKm = (stops, km) =>
 const getRouteStopsForConductor = async (req, res) => {
   const route = await Route.findByPk(req.params.routeId);
   if (!route) return res.status(404).json({ message: "Route not found." });
+  if (route.route_type === "special") return res.json([]);
 
   const stops = await RouteStop.findAll({
     where: { route_id: route.id },
@@ -491,6 +501,12 @@ const printTicket = async (req, res) => {
     if (!route) {
       await transaction.rollback();
       return res.status(400).json({ message: "Trip has no route assigned." });
+    }
+    if (route.route_type === "special") {
+      await transaction.rollback();
+      return res.status(400).json({
+        message: "Special trips use manual collection entry in the remittance form, not ticketing.",
+      });
     }
     if (!(Number(route.distance_km) > 0)) {
       await transaction.rollback();
@@ -676,7 +692,7 @@ const getTickets = async (req, res) => {
             },
             {
               model: Route,
-              attributes: ["id", "origin", "destination"],
+              attributes: ["id", "route_type", "special_type", "origin", "destination"],
             },
             {
               model: User,
@@ -705,7 +721,10 @@ const getTickets = async (req, res) => {
       include: [
         { model: Ticket, attributes: ["id"], required: false },
         { model: BusModel, attributes: ["id", "bus_number", "plate_number"] },
-        { model: Route, attributes: ["id", "origin", "destination", "distance_km"] },
+        {
+          model: Route,
+          attributes: ["id", "route_type", "special_type", "origin", "destination", "distance_km"],
+        },
         {
           model: User,
           as: "driver",
@@ -1175,7 +1194,10 @@ const getRemittances = async (req, res) => {
             "ticket_number_start",
             "ticket_number_end",
           ],
-          include: [{ model: Route, attributes: ["origin", "destination"] }],
+          include: [{
+            model: Route,
+            attributes: ["id", "route_type", "special_type", "origin", "destination"],
+          }],
         },
       ],
       order: [["submitted_at", "DESC"]],
