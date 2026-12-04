@@ -1,4 +1,6 @@
 require("dotenv").config();
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
@@ -16,6 +18,31 @@ const notificationRoutes = require("./routes/notificationRoutes");
 const { verifyMailer } = require("./config/mailer");
 const app = express();
 const PORT = process.env.PORT || 3000;
+const APP_VERSION = require("./package.json").version;
+
+function getBuildId() {
+	const configuredBuildId = process.env.BUILD_ID || process.env.GIT_COMMIT;
+	if (configuredBuildId) return configuredBuildId;
+
+	try {
+		const commit = execFileSync(
+			"git",
+			["rev-parse", "--short=12", "HEAD"],
+			{
+				cwd: path.resolve(__dirname, ".."),
+				stdio: ["ignore", "pipe", "ignore"],
+			},
+		)
+			.toString()
+			.trim();
+		if (commit) return commit;
+	} catch {
+		console.warn("JAPS build ID unavailable; set BUILD_ID to identify deployments.");
+	}
+	return "unknown";
+}
+
+const BUILD_ID = getBuildId();
 
 app.use(
 	cors({
@@ -25,6 +52,10 @@ app.use(
 );
 app.use(express.json());
 app.use(cookieParser());
+
+app.get("/api/version", (_req, res) =>
+	res.json({ system: "JAPS", version: APP_VERSION, build_id: BUILD_ID }),
+);
 
 // Routes
 app.use("/api/auth", authRoutes);
@@ -46,6 +77,8 @@ app.use("/api/notifications", notificationRoutes);
 const SYNC_MODE = process.env.DB_SYNC_MODE || "alter";
 const syncOptions =
 	SYNC_MODE === "force" ? { force: true } : SYNC_MODE === "none" ? {} : { alter: true };
+
+console.log(`JAPS v${APP_VERSION} (build ${BUILD_ID})`);
 
 if (SYNC_MODE === "force") {
 	console.warn(
