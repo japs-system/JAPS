@@ -21,6 +21,21 @@ interface SeasonalFactor {
   factor: number;
 }
 
+interface ForecastAccuracy {
+  available: boolean;
+  reason: string | null;
+  mae: number | null;
+  nmae_percent: number | null;
+  train_days: number;
+  train_samples: number;
+  holdout_days: number;
+  forecast_windows: number;
+  evaluated_days: number;
+  training_end_date: string | null;
+  test_start_date: string | null;
+  evaluated_through: string | null;
+}
+
 interface ForecastData {
   kpi_forecast: {
     predicted_passengers_tomorrow: number;
@@ -31,6 +46,14 @@ interface ForecastData {
   };
   demand_series: DemandPoint[];
   revenue_forecast_7d: RevenueForecast[];
+  forecast_accuracy: {
+    horizon_days: number;
+    training_percent: number;
+    testing_percent: number;
+    normalization: string;
+    passengers: ForecastAccuracy;
+    revenue: ForecastAccuracy;
+  };
   peak_hours_forecast: PeakHour[];
   seasonal_factors: SeasonalFactor[];
 }
