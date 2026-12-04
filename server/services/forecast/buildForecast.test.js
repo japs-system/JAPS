@@ -58,6 +58,7 @@ test("forecast returns seven recursive predictions and reports chronological 80:
   assert.equal(result.accuracy.evaluated_days, 70);
   assert.equal(result.accuracy.mae, 0);
   assert.equal(result.accuracy.nmae_percent, 0);
+  assert.equal(result.accuracy.within_threshold, true);
 });
 
 test("backtest forecasts do not train on held-out actual values", () => {
@@ -68,6 +69,26 @@ test("backtest forecasts do not train on held-out actual values", () => {
   assert.equal(result.accuracy.available, true);
   assert.equal(result.accuracy.mae, 100);
   assert.equal(result.accuracy.nmae_percent, 50);
+  assert.equal(result.accuracy.within_threshold, false);
+});
+
+test("ridge tuning uses only the training portion, not the final holdout", () => {
+  const splitIndex = 292;
+  const trainingValue = (i) => 100 + (i % 7) * 5 + (i % 31 === 0 ? 20 : 0);
+  const first = makeRows(365, (i) =>
+    i < splitIndex ? trainingValue(i) : 110,
+  );
+  const changedHoldout = makeRows(365, (i) =>
+    i < splitIndex ? trainingValue(i) : 500,
+  );
+
+  const firstResult = buildDailyForecast(first);
+  const changedResult = buildDailyForecast(changedHoldout);
+
+  assert.equal(
+    firstResult.accuracy.ridge_alpha,
+    changedResult.accuracy.ridge_alpha,
+  );
 });
 
 test("short history can forecast but does not report unavailable backtest accuracy", () => {
@@ -77,6 +98,7 @@ test("short history can forecast but does not report unavailable backtest accura
   assert.equal(result.accuracy.available, false);
   assert.equal(result.accuracy.reason, "insufficient_training_history");
   assert.equal(result.accuracy.mae, null);
+  assert.equal(result.accuracy.within_threshold, null);
 });
 
 test("buildUtilForecast extrapolates a linear trend regardless of history length", () => {

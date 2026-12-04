@@ -7,7 +7,9 @@ const TRAINING_RATIO = 0.8;
 const DAY_OF_WEEK_FEATURES = [1, 2, 3, 4, 5, 6];
 const FEATURE_COUNT = LAG_DAYS + 1 + DAY_OF_WEEK_FEATURES.length;
 const MIN_TRAINING_SAMPLES = FEATURE_COUNT + 1;
-const RIDGE_ALPHA = 1;
+const DEFAULT_RIDGE_ALPHA = 1;
+const RIDGE_ALPHA_CANDIDATES = [0.01, 0.1, 1, 10, 100, 1000];
+const NMAE_TARGET_PERCENT = 15;
 const FEATURE_EPSILON = 1e-10;
 const PAYDAY_DAYS = new Set([1, 15, 16, 30, 31]);
 
@@ -68,7 +70,7 @@ function createTrainingExamples(rows, endExclusive = rows.length) {
   return examples;
 }
 
-function fitModel(examples) {
+function fitModel(examples, ridgeAlpha = DEFAULT_RIDGE_ALPHA) {
   if (examples.length < MIN_TRAINING_SAMPLES) return null;
 
   const means = Array(FEATURE_COUNT).fill(0);
@@ -112,7 +114,7 @@ function fitModel(examples) {
   // Augmented rows apply L2 regularization to lag/calendar weights, not the intercept.
   const penaltyRows = Array.from({ length: FEATURE_COUNT }, (_, column) => {
     const row = Array(FEATURE_COUNT + 1).fill(0);
-    row[column] = Math.sqrt(RIDGE_ALPHA);
+    row[column] = Math.sqrt(ridgeAlpha);
     return row;
   });
   const model = new MultivariateLinearRegression(
@@ -139,6 +141,31 @@ function fitModel(examples) {
   };
 }
 
+function selectRidgeAlpha(rows, trainingEnd) {
+  const innerSplitIndex = Math.floor(trainingEnd * TRAINING_RATIO);
+  const innerTrainingExamples = createTrainingExamples(rows, innerSplitIndex);
+  if (innerTrainingExamples.length < MIN_TRAINING_SAMPLES) {
+    return DEFAULT_RIDGE_ALPHA;
+  }
+
+  let bestAlpha = DEFAULT_RIDGE_ALPHA;
+  let bestMae = Infinity;
+  const innerRows = rows.slice(0, trainingEnd);
+  for (const alpha of RIDGE_ALPHA_CANDIDATES) {
+    const model = fitModel(innerTrainingExamples, alpha);
+    const evaluation = evaluateSevenDayForecast(
+      innerRows,
+      innerSplitIndex,
+      model,
+    );
+    if (evaluation.available && evaluation.mae < bestMae) {
+      bestAlpha = alpha;
+      bestMae = evaluation.mae;
+    }
+  }
+  return bestAlpha;
+}
+
 function forecastWindow(model, history, daysAhead = HORIZON_DAYS) {
   if (!history.length || !model) return [];
 
@@ -163,6 +190,7 @@ function unavailableAccuracy(rows, splitIndex, reason) {
     reason,
     mae: null,
     nmae_percent: null,
+    within_threshold: null,
     train_days: splitIndex,
     train_samples: Math.max(0, splitIndex - LAG_DAYS),
     holdout_days: Math.max(0, rows.length - splitIndex),
@@ -201,12 +229,16 @@ function evaluateSevenDayForecast(rows, splitIndex, model) {
 
   const mae = absoluteError / evaluatedDays;
   const meanActual = actualTotal / evaluatedDays;
+  const nmaePercent =
+    meanActual > 0 ? (mae / meanActual) * 100 : null;
   return {
     available: true,
     reason: null,
     mae: Number(mae.toFixed(2)),
     nmae_percent:
-      meanActual > 0 ? Number(((mae / meanActual) * 100).toFixed(2)) : null,
+      nmaePercent === null ? null : Number(nmaePercent.toFixed(2)),
+    within_threshold:
+      nmaePercent === null ? null : nmaePercent <= NMAE_TARGET_PERCENT,
     train_days: splitIndex,
     train_samples: splitIndex - LAG_DAYS,
     holdout_days: rows.length - splitIndex,
@@ -220,13 +252,15 @@ function evaluateSevenDayForecast(rows, splitIndex, model) {
 
 function buildDailyForecast(rows, { daysAhead = HORIZON_DAYS } = {}) {
   const splitIndex = Math.floor(rows.length * TRAINING_RATIO);
+  const ridgeAlpha = selectRidgeAlpha(rows, splitIndex);
   const trainingExamples = createTrainingExamples(rows, splitIndex);
-  const validationModel = fitModel(trainingExamples);
+  const validationModel = fitModel(trainingExamples, ridgeAlpha);
   const accuracy = validationModel
     ? evaluateSevenDayForecast(rows, splitIndex, validationModel)
     : unavailableAccuracy(rows, splitIndex, "insufficient_training_history");
+  accuracy.ridge_alpha = ridgeAlpha;
 
-  const finalModel = fitModel(createTrainingExamples(rows));
+  const finalModel = fitModel(createTrainingExamples(rows), ridgeAlpha);
   const predictions = finalModel
     ? forecastWindow(finalModel, rows, daysAhead)
     : [];
