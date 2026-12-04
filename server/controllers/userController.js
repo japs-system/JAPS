@@ -2,14 +2,27 @@ const bcrypt = require("bcrypt");
 const { Sequelize } = require("sequelize");
 const { User } = require("../models");
 const { sendAccountCredentialsEmail } = require("../config/mailer");
+const { validateNewPassword } = require("../utils/passwordPolicy");
 
 const ALLOWED_ROLES = [ "admin_staff", "audit_teller", "conductor", "driver"];
+const PRIVATE_USER_FIELDS = [
+	"password",
+	"password_version",
+	"password_reset_token_hash",
+	"password_reset_expires_at",
+];
+
+const publicUser = (user) => {
+	const result = user.toJSON();
+	for (const field of PRIVATE_USER_FIELDS) delete result[field];
+	return result;
+};
 
 // GET /api/users
 const getUsers = async (req, res) => {
 	const users = await User.findAll({
 		where: { role: ALLOWED_ROLES },
-		attributes: { exclude: ["password"] },
+		attributes: { exclude: PRIVATE_USER_FIELDS },
 		order: [["last_name", "ASC"]],
 	});
 	return res.json(users);
@@ -17,11 +30,20 @@ const getUsers = async (req, res) => {
 
 // POST /api/users
 const createUser = async (req, res) => {
-	const { password, role, ...rest } = req.body;
+	const {
+		password,
+		role,
+		password_version: _passwordVersion,
+		password_reset_token_hash: _resetTokenHash,
+		password_reset_expires_at: _resetExpiresAt,
+		...rest
+	} = req.body;
 
 	if (!ALLOWED_ROLES.includes(role)) {
 		return res.status(400).json({ message: "Invalid role." });
 	}
+	const passwordError = validateNewPassword(password);
+	if (passwordError) return res.status(400).json({ message: passwordError });
 
 	const hashed = await bcrypt.hash(password, 12);
 
@@ -51,8 +73,7 @@ const createUser = async (req, res) => {
 		console.error("Failed to send account credentials email:", err);
 	}
 
-	const { password: _, ...safe } = user.toJSON();
-	return res.status(201).json(safe);
+	return res.status(201).json(publicUser(user));
 };
 
 // PUT /api/users/:id
@@ -64,7 +85,14 @@ const updateUser = async (req, res) => {
 		return res.status(403).json({ message: "Cannot modify this user." });
 	}
 
-	const { password, role, ...rest } = req.body;
+	const {
+		password,
+		role,
+		password_version: _passwordVersion,
+		password_reset_token_hash: _resetTokenHash,
+		password_reset_expires_at: _resetExpiresAt,
+		...rest
+	} = req.body;
 
 	if (role && !ALLOWED_ROLES.includes(role)) {
 		return res.status(400).json({ message: "Invalid role." });
@@ -72,12 +100,21 @@ const updateUser = async (req, res) => {
 
 	const updates = { ...rest };
 	if (role) updates.role = role;
-	if (password) updates.password = await bcrypt.hash(password, 12);
+	const roleChanged = !!role && role !== user.role;
+	if (password) {
+		const passwordError = validateNewPassword(password);
+		if (passwordError) return res.status(400).json({ message: passwordError });
+		updates.password = await bcrypt.hash(password, 12);
+		updates.password_version = (Number(user.password_version) || 0) + 1;
+		updates.password_reset_token_hash = null;
+		updates.password_reset_expires_at = null;
+	} else if (roleChanged) {
+		updates.password_version = (Number(user.password_version) || 0) + 1;
+	}
 
 	await user.update(updates);
 
-	const { password: _, ...safe } = user.toJSON();
-	return res.json(safe);
+	return res.json(publicUser(user));
 };
 
 // DELETE /api/users/:id

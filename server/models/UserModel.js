@@ -23,6 +23,19 @@ module.exports = (sequelize) => {
 				type: DataTypes.STRING,
 				allowNull: false,
 			},
+			password_version: {
+				type: DataTypes.INTEGER,
+				allowNull: false,
+				defaultValue: 0,
+			},
+			password_reset_token_hash: {
+				type: DataTypes.STRING,
+				allowNull: true,
+			},
+			password_reset_expires_at: {
+				type: DataTypes.DATE,
+				allowNull: true,
+			},
 			role: {
 				type: DataTypes.ENUM(
 					"owner",

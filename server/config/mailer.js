@@ -105,6 +105,17 @@ const sendAccountCredentialsEmail = async ({ to, employee_id, username, password
 	await send(to, "Your JAPS account has been created", html);
 };
 
+const sendPasswordResetEmail = async ({ to, resetUrl }) => {
+	const html = renderEmail({
+		heading: "Reset your JAPS password",
+		intro: "We received a request to reset the password for your driver or conductor account.",
+		note: "This link expires in 15 minutes and can only be used once. If you did not request this, you can ignore this email.",
+		ctaLabel: "Reset Password",
+		ctaUrl: resetUrl,
+	});
+	await send(to, "Reset your JAPS password", html);
+};
+
 // Notify a driver/conductor that a new trip has been scheduled for them.
 const sendTripScheduledEmail = async ({
 	to,
@@ -309,6 +320,7 @@ module.exports = {
 	verifyMailer,
 	fullName,
 	sendAccountCredentialsEmail,
+	sendPasswordResetEmail,
 	sendTripScheduledEmail,
 	sendTripsScheduledSummaryEmail,
 	sendTripsScheduledManagementEmail,

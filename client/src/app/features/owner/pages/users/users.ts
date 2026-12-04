@@ -107,14 +107,15 @@ export class Users implements OnInit {
 
   readonly SUFFIXES = NAME_SUFFIXES;
   readonly ROLES = USER_ROLES;
-  // Generated passwords are the employee's last name (client request), so this has to
-  // allow short surnames like "Go" or "Uy".
-  readonly PASSWORD_MIN_LENGTH = 6;
+  readonly PASSWORD_MIN_LENGTH = 8;
 
   form: FormGroup = this.fb.group({
     employee_id: ['', Validators.required],
     username: ['', Validators.required],
-    password: ['', Validators.minLength(this.PASSWORD_MIN_LENGTH)],
+    password: [
+      '',
+      [Validators.minLength(this.PASSWORD_MIN_LENGTH), Validators.maxLength(72)],
+    ],
     role: ['conductor', Validators.required],
     first_name: ['', Validators.required],
     middle_name: [''],
@@ -149,8 +150,7 @@ export class Users implements OnInit {
     return `${best.prefix}${String(best.num + 1).padStart(3, '0')}`;
   }
 
-  /** Fills username (first initial + last name) and password (last name) from the name
-   *  fields, but only while the owner hasn't typed into those fields themselves. */
+  /** Suggests credentials from the user details until the owner edits those fields. */
   private suggestCredentials(): void {
     if (this.editingUser()) return;
     const letters = (v: unknown) =>
@@ -162,14 +162,14 @@ export class Users implements OnInit {
 
     // Username: LastnameFirstInitial@<employee number>, e.g. AgustinK@001.
     const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-    const number = String(this.form.get('employee_id')!.value ?? '').match(/(\d+)$/)?.[1] ?? '001';
+    const number = (
+      String(this.form.get('employee_id')!.value ?? '').match(/(\d+)$/)?.[1] ?? '001'
+    ).padStart(3, '0');
     const username = this.form.get('username')!;
     if (!username.dirty) {
       username.setValue(last ? `${cap(last)}${first.charAt(0).toUpperCase()}@${number}` : '');
     }
-    // Password: first initial + last initial @ employee number + role code,
-    // e.g. Kyla Agustin, EMP-001, conductor -> KA@001C. Follows the role and name
-    // fields until the owner types a password themselves.
+    // Password: initials + employee number + role code + punctuation, at least 8 characters.
     const password = this.form.get('password')!;
     if (!password.dirty) {
       const initials = `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
@@ -181,7 +181,7 @@ export class Users implements OnInit {
         driver: 'D',
       };
       const code = roleCodes[this.form.get('role')!.value] ?? '';
-      password.setValue(first && last ? `${initials}@${number}${code}` : '');
+      password.setValue(first && last ? `${initials}@${number}${code}!` : '');
     }
   }
 
@@ -253,7 +253,11 @@ export class Users implements OnInit {
     this.form.reset({ role: 'conductor', is_active: true, employee_id: this.nextEmployeeId() });
     this.form
       .get('password')!
-      .setValidators([Validators.required, Validators.minLength(this.PASSWORD_MIN_LENGTH)]);
+      .setValidators([
+        Validators.required,
+        Validators.minLength(this.PASSWORD_MIN_LENGTH),
+        Validators.maxLength(72),
+      ]);
     this.form.get('password')!.updateValueAndValidity();
     this.showModal.set(true);
   }
@@ -261,7 +265,9 @@ export class Users implements OnInit {
   openEdit(user: User): void {
     this.editingUser.set(user);
     this.form.patchValue({ ...user, password: '' });
-    this.form.get('password')!.setValidators(Validators.minLength(this.PASSWORD_MIN_LENGTH));
+    this.form
+      .get('password')!
+      .setValidators([Validators.minLength(this.PASSWORD_MIN_LENGTH), Validators.maxLength(72)]);
     this.form.get('password')!.updateValueAndValidity();
     this.showModal.set(true);
   }
