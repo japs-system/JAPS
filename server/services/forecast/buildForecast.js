@@ -231,6 +231,9 @@ function buildDailyForecast(rows, { daysAhead = HORIZON_DAYS } = {}) {
     ? forecastWindow(finalModel, rows, daysAhead)
     : [];
 
+  console.log("===== SEVEN-DAY FORECAST EVALUATION =====");
+  console.log(JSON.stringify(accuracy, null, 2));
+  
   return {
     method: "ridge_regularized_multivariate_linear_regression",
     predictions,
