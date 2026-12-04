@@ -546,7 +546,10 @@ router.get("/forecast", async (req, res) => {
     const anchor = new Date(`${anchorKey}T00:00:00`);
     const anchorEnd = new Date(`${anchorKey}T23:59:59.999`);
 
-    // ── 1. Daily passenger data – 90 days ending on the anchor ────────────
+    // ── 1. Daily passenger data – one year ending on the anchor ───────────
+    const historyDays = 365;
+    const historyStart = new Date(anchor);
+    historyStart.setDate(anchor.getDate() - (historyDays - 1));
     const ninetyDaysAgo = new Date(anchor);
     ninetyDaysAgo.setDate(anchor.getDate() - 89);
     const dailyRaw = await sequelize.query(
@@ -557,7 +560,7 @@ router.get("/forecast", async (req, res) => {
        GROUP BY t.departure_time::date
        ORDER BY t.departure_time::date ASC`,
       {
-        replacements: { since: ninetyDaysAgo, until: anchorEnd },
+         replacements: { since: historyStart, until: anchorEnd },
         type: sequelize.QueryTypes.SELECT,
       },
     );
@@ -568,7 +571,7 @@ router.get("/forecast", async (req, res) => {
       dailyMap[dateKey(r.date)] = Number(r.total);
     }
     const dailyDense = [];
-    for (let i = 89; i >= 0; i--) {
+    for (let i = historyDays - 1; i >= 0; i--) {
       const d = new Date(anchor);
       d.setDate(d.getDate() - i);
       const key = localKey(d);
@@ -579,14 +582,13 @@ router.get("/forecast", async (req, res) => {
       });
     }
 
-    // ── 2-4. Passenger trend + seasonality + 7-day forecast (ML or fallback) ─
+    // ── 2-4. Passenger features, 80:20 backtest, and 7-day forecast ────────
     const passengerRows = dailyDense.map((d) => ({
       date: d.date,
       value: d.passengers,
     }));
     const passengerResult = buildDailyForecast(passengerRows, {
       daysAhead: 7,
-      useSeasonalBlend: false,
     });
     const seasonalFactors = passengerResult.seasonalFactors;
     const passengerForecast7 = passengerResult.predictions.map((p) => ({
@@ -595,7 +597,7 @@ router.get("/forecast", async (req, res) => {
       dow: new Date(`${p.date}T00:00:00`).getDay(),
     }));
 
-    // ── 5. Revenue data – last 90 days ───────────────────────────────────
+    // ── 5. Revenue data – one year ending on the anchor ───────────────────
     // Total Revenue of approved remittances (Net Collection + Cash Deposit), by remittance date.
     const revenueRaw = await sequelize.query(
       `SELECT to_char(date, 'YYYY-MM-DD') AS date,
@@ -605,7 +607,7 @@ router.get("/forecast", async (req, res) => {
        GROUP BY date
        ORDER BY date ASC`,
       {
-        replacements: { since: localKey(ninetyDaysAgo), until: anchorKey },
+         replacements: { since: localKey(historyStart), until: anchorKey },
         type: sequelize.QueryTypes.SELECT,
       },
     );
@@ -613,7 +615,7 @@ router.get("/forecast", async (req, res) => {
     const revMap = {};
     for (const r of revenueRaw) revMap[r.date] = Number(r.revenue);
     const revDense = [];
-    for (let i = 89; i >= 0; i--) {
+    for (let i = historyDays - 1; i >= 0; i--) {
       const d = new Date(anchor);
       d.setDate(d.getDate() - i);
       const key = localKey(d);
@@ -621,7 +623,6 @@ router.get("/forecast", async (req, res) => {
     }
     const revenueResult = buildDailyForecast(revDense, {
       daysAhead: 7,
-      useSeasonalBlend: true,
     });
     const revenueForecast7 = revenueResult.predictions;
 
@@ -648,7 +649,7 @@ router.get("/forecast", async (req, res) => {
           ).toFixed(1)
         : null;
 
-    // ── 8. Bus utilisation forecast (ML or exponential-smoothing fallback) ──
+    // ── 8. Bus utilisation forecast using linear regression ────────────────
     const thirtyDaysAgo = new Date(anchor);
     thirtyDaysAgo.setDate(anchor.getDate() - 30);
     const utilRaw = await sequelize.query(
@@ -736,6 +737,14 @@ router.get("/forecast", async (req, res) => {
       demand_series: demandSeries,
       revenue_series: revenueSeries,
       revenue_forecast_7d: revenueForecast7,
+      forecast_accuracy: {
+        horizon_days: 7,
+        training_percent: 80,
+        testing_percent: 20,
+        normalization: "mae_over_mean_actual_percent",
+        passengers: passengerResult.accuracy,
+        revenue: revenueResult.accuracy,
+      },
       peak_hours_forecast: peakForecast,
       seasonal_factors: seasonalFactors.map((f, i) => ({
         dow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i],

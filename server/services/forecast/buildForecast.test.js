@@ -1,113 +1,82 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildDailyForecast, buildUtilForecast } = require("./buildForecast");
+const {
+  buildDailyForecast,
+  buildUtilForecast,
+  createFeatureVector,
+  isPayday,
+} = require("./buildForecast");
 
-// Formats a Date using its LOCAL calendar fields, never toISOString() (which
-// serializes in UTC). Parsing a date-only string as local midnight and then
-// round-tripping through toISOString() silently shifts the date by one day
-// on any host east of UTC — see Task 5's report for the bug this avoids.
-function toDateOnlyString(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function makeSparseRows(days) {
-  // Fewer than the 60-day ML threshold, mostly zero — should force fallback.
-  const rows = [];
-  for (let i = 0; i < days; i++) {
-    const d = new Date("2026-01-01T00:00:00");
-    d.setDate(d.getDate() + i);
-    rows.push({ date: toDateOnlyString(d), value: i < 10 ? 5 : 0 });
-  }
-  return rows;
-}
-
-function makeRichWeekendRows(days) {
-  const rows = [];
-  for (let i = 0; i < days; i++) {
-    const d = new Date("2026-01-01T00:00:00");
-    d.setDate(d.getDate() + i);
-    const dow = d.getDay();
-    rows.push({
-      date: toDateOnlyString(d),
-      value: dow === 0 || dow === 6 ? 200 : 100,
-    });
-  }
-  return rows;
-}
-
-test("buildDailyForecast seasonal blend formula matches hand-computed value", () => {
-  // Reuse makeRichWeekendRows, but with only 20 days: activeDays === 20 <
-  // MIN_DAYS_FOR_ML (60), so isReadyForML deterministically forces the
-  // statistical path (unlike the 90-day version of this fixture used above,
-  // which is rich enough to go ML). The weekday/weekend split (100 / 200)
-  // repeats exactly on a 7-day period across all 20 rows, which makes both
-  // linearRegression and computeSeasonalFactors work out to clean numbers:
-  //
-  //   - linearRegression on points {x:i, y:value} (useSeasonalBlend skips
-  //     de-seasonalizing, using raw values as points): the periodic pattern
-  //     is symmetric enough over 20 points that slope === 0 exactly, and
-  //     intercept === mean(values) === 130. So trendVal = 130 for every
-  //     forecasted day (predict(x) = 130 regardless of x).
-  //   - computeSeasonalFactors: Sun/Sat dowAvg = 200, Mon-Fri dowAvg = 100,
-  //     globalAvg = (200+100*5+200)/7 = 900/7 ≈ 128.571. So
-  //     factor(weekday) = 100/128.571 = 0.777... (7/9) and
-  //     factor(weekend) = 200/128.571 = 1.555... (14/9).
-  //
-  // rows[19] is 2026-01-20 (Tue); the 5 forecasted days (2026-01-21..25)
-  // are Wed, Thu, Fri, Sat, Sun — i.e. 3 weekdays then 2 weekend days.
-  //
-  // Hand calculation (formula under test:
-  // predicted = round(trendVal * (0.7 + 0.3 * seasonalFactors[dow]))):
-  //   weekday: round(130 * (0.7 + 0.3 * 7/9))  = round(130 * 0.93333..) = round(121.33) = 121
-  //   weekend: round(130 * (0.7 + 0.3 * 14/9)) = round(130 * 1.16667)  = round(151.67) = 152
-  //
-  // These values were cross-checked independently via linearRegression()/
-  // computeSeasonalFactors() (the same lower-level, separately-tested
-  // building blocks buildForecast.js calls) applied to this exact fixture,
-  // outside of buildDailyForecast itself.
-  //
-  // This fixture (unlike an all-equal-value fixture, where every seasonal
-  // factor trivially equals 1.0 and the 0.7/0.3 blend collapses to 1.0
-  // regardless of the constants) actually distinguishes the correct
-  // constants from a swapped 0.3/0.7: swapping would give
-  // round(130*(0.3+0.7*7/9)) = 110 and round(130*(0.3+0.7*14/9)) = 181,
-  // both different from the expected 121/152 below.
-  const result = buildDailyForecast(makeRichWeekendRows(20), {
-    daysAhead: 5,
-    useSeasonalBlend: true,
+function makeRows(days, valueForIndex = () => 100) {
+  const start = new Date("2025-01-01T00:00:00.000Z");
+  return Array.from({ length: days }, (_, i) => {
+    const date = new Date(start);
+    date.setUTCDate(date.getUTCDate() + i);
+    return {
+      date: date.toISOString().slice(0, 10),
+      value: valueForIndex(i),
+    };
   });
-  assert.equal(result.method, "linear_regression");
-  assert.equal(result.predictions.length, 5);
-  const [wed, thu, fri, sat, sun] = result.predictions;
-  assert.equal(wed.predicted, 121);
-  assert.equal(thu.predicted, 121);
-  assert.equal(fri.predicted, 121);
-  assert.equal(sat.predicted, 152);
-  assert.equal(sun.predicted, 152);
+}
+
+test("features use lags 1-56 newest-first and mark payday and weekday", () => {
+  const history = Array.from({ length: 56 }, (_, i) => i + 1);
+  const features = createFeatureVector(history, "2026-01-15");
+
+  assert.equal(features.length, 63);
+  assert.equal(features[0], 56);
+  assert.equal(features[6], 50);
+  assert.equal(features[55], 1);
+  assert.equal(features[56], 1);
+  assert.equal(features[60], 1);
 });
 
-test("buildDailyForecast uses linear regression with insufficient data", () => {
-  const result = buildDailyForecast(makeSparseRows(90), { daysAhead: 7 });
-  assert.equal(result.method, "linear_regression");
-  assert.equal(result.predictions.length, 7);
-  assert.equal(result.seasonalFactors.length, 7);
-});
-
-test("buildDailyForecast uses linear regression with sufficient data", () => {
-  const result = buildDailyForecast(makeRichWeekendRows(90), { daysAhead: 7 });
-  assert.equal(result.method, "linear_regression");
-  assert.equal(result.predictions.length, 7);
-  assert.equal(result.seasonalFactors.length, 7);
-});
-
-test("buildDailyForecast statistical predictions are never negative", () => {
-  const result = buildDailyForecast(makeSparseRows(90), { daysAhead: 7 });
-  for (const p of result.predictions) {
-    assert.ok(p.predicted >= 0);
+test("payday indicator marks the 1st, 15th, 16th, 30th, and 31st", () => {
+  for (const day of ["01", "15", "16", "30", "31"]) {
+    assert.equal(isPayday(`2026-01-${day}`), true);
   }
+  assert.equal(isPayday("2026-01-14"), false);
+  assert.equal(isPayday("2026-02-28"), false);
+});
+
+test("forecast returns seven recursive predictions and reports chronological 80:20 backtest metrics", () => {
+  const rows = makeRows(365);
+  const result = buildDailyForecast(rows);
+
+  assert.equal(result.method, "ridge_regularized_multivariate_linear_regression");
+  assert.equal(result.predictions.length, 7);
+  assert.equal(result.predictions[0].date, addDays(rows[rows.length - 1].date, 1));
+  assert.equal(result.predictions[6].date, addDays(rows[rows.length - 1].date, 7));
+  assert.deepEqual(
+    result.predictions.map((point) => point.predicted),
+    Array(7).fill(100),
+  );
+  assert.equal(result.accuracy.available, true);
+  assert.equal(result.accuracy.train_days, 292);
+  assert.equal(result.accuracy.holdout_days, 73);
+  assert.equal(result.accuracy.forecast_windows, 10);
+  assert.equal(result.accuracy.evaluated_days, 70);
+  assert.equal(result.accuracy.mae, 0);
+  assert.equal(result.accuracy.nmae_percent, 0);
+});
+
+test("backtest forecasts do not train on held-out actual values", () => {
+  const splitIndex = 292;
+  const rows = makeRows(365, (i) => (i < splitIndex ? 100 : 200));
+  const result = buildDailyForecast(rows);
+
+  assert.equal(result.accuracy.available, true);
+  assert.equal(result.accuracy.mae, 100);
+  assert.equal(result.accuracy.nmae_percent, 50);
+});
+
+test("short history can forecast but does not report unavailable backtest accuracy", () => {
+  const result = buildDailyForecast(makeRows(120));
+
+  assert.equal(result.predictions.length, 7);
+  assert.equal(result.accuracy.available, false);
+  assert.equal(result.accuracy.reason, "insufficient_training_history");
+  assert.equal(result.accuracy.mae, null);
 });
 
 test("buildUtilForecast extrapolates a linear trend regardless of history length", () => {
@@ -136,3 +105,9 @@ test("buildUtilForecast clamps regression predictions to the valid range", () =>
   ]);
   assert.equal(belowRange.predictedTomorrow, 0);
 });
+
+function addDays(date, days) {
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  parsed.setUTCDate(parsed.getUTCDate() + days);
+  return parsed.toISOString().slice(0, 10);
+}
