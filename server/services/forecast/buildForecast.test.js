@@ -79,7 +79,7 @@ test("buildDailyForecast seasonal blend formula matches hand-computed value", ()
     daysAhead: 5,
     useSeasonalBlend: true,
   });
-  assert.equal(result.method, "statistical");
+  assert.equal(result.method, "linear_regression");
   assert.equal(result.predictions.length, 5);
   const [wed, thu, fri, sat, sun] = result.predictions;
   assert.equal(wed.predicted, 121);
@@ -89,16 +89,16 @@ test("buildDailyForecast seasonal blend formula matches hand-computed value", ()
   assert.equal(sun.predicted, 152);
 });
 
-test("buildDailyForecast falls back to statistical method with insufficient data", () => {
+test("buildDailyForecast uses linear regression with insufficient data", () => {
   const result = buildDailyForecast(makeSparseRows(90), { daysAhead: 7 });
-  assert.equal(result.method, "statistical");
+  assert.equal(result.method, "linear_regression");
   assert.equal(result.predictions.length, 7);
   assert.equal(result.seasonalFactors.length, 7);
 });
 
-test("buildDailyForecast uses ML with sufficient data", () => {
+test("buildDailyForecast uses linear regression with sufficient data", () => {
   const result = buildDailyForecast(makeRichWeekendRows(90), { daysAhead: 7 });
-  assert.equal(result.method, "ml");
+  assert.equal(result.method, "linear_regression");
   assert.equal(result.predictions.length, 7);
   assert.equal(result.seasonalFactors.length, 7);
 });
@@ -110,14 +110,29 @@ test("buildDailyForecast statistical predictions are never negative", () => {
   }
 });
 
-test("buildUtilForecast falls back to statistical method with insufficient data", () => {
-  const result = buildUtilForecast(makeSparseRows(30));
-  assert.equal(result.method, "statistical");
-  assert.ok(result.predictedTomorrow >= 0 && result.predictedTomorrow <= 100);
+test("buildUtilForecast extrapolates a linear trend regardless of history length", () => {
+  const result = buildUtilForecast([
+    { date: "2026-01-01", value: 10 },
+    { date: "2026-01-02", value: 20 },
+    { date: "2026-01-03", value: 30 },
+  ]);
+  assert.equal(result.method, "linear_regression");
+  assert.equal(result.predictedTomorrow, 40);
 });
 
-test("buildUtilForecast uses ML with sufficient data", () => {
-  const result = buildUtilForecast(makeRichWeekendRows(90));
-  assert.equal(result.method, "ml");
-  assert.ok(result.predictedTomorrow >= 0 && result.predictedTomorrow <= 100);
+test("buildUtilForecast clamps regression predictions to the valid range", () => {
+  const aboveRange = buildUtilForecast(
+    Array.from({ length: 10 }, (_, i) => ({
+      date: `2026-01-${String(i + 1).padStart(2, "0")}`,
+      value: (i + 1) * 10,
+    })),
+  );
+  assert.equal(aboveRange.predictedTomorrow, 100);
+
+  const belowRange = buildUtilForecast([
+    { date: "2026-01-01", value: 20 },
+    { date: "2026-01-02", value: 10 },
+    { date: "2026-01-03", value: 0 },
+  ]);
+  assert.equal(belowRange.predictedTomorrow, 0);
 });

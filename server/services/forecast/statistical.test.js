@@ -2,7 +2,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   linearRegression,
-  expSmooth,
   computeSeasonalFactors,
 } = require("./statistical");
 
@@ -23,11 +22,17 @@ test("linearRegression handles a single point without throwing", () => {
   assert.equal(lr.predict(10), 5);
 });
 
-test("expSmooth returns the first value unchanged and smooths the rest", () => {
-  const result = expSmooth([10, 20, 10], 0.5);
-  assert.equal(result[0], 10);
-  assert.equal(result[1], 15);
-  assert.equal(result[2], 12.5);
+test("linearRegression predicts zero for an empty series", () => {
+  const lr = linearRegression([]);
+  assert.equal(lr.predict(10), 0);
+});
+
+test("linearRegression handles points with identical x values", () => {
+  const lr = linearRegression([
+    { x: 1, y: 4 },
+    { x: 1, y: 8 },
+  ]);
+  assert.equal(lr.predict(10), 6);
 });
 
 test("computeSeasonalFactors averages to 1 across the week", () => {
