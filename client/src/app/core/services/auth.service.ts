@@ -7,6 +7,10 @@ import { DashboardRangeService } from './dashboard-range.service';
 
 export type { AuthUser, LoginResponse };
 
+export interface PasswordResponse {
+  message: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly API = `${environment.apiUrl}/api/auth`;
@@ -29,6 +33,30 @@ export class AuthService {
           this.dashboardRange.reset();
         }),
       );
+  }
+
+  changePassword(current_password: string, new_password: string, confirm_password: string) {
+    return this.http.post<PasswordResponse>(
+      `${this.API}/change-password`,
+      { current_password, new_password, confirm_password },
+      { withCredentials: true },
+    );
+  }
+
+  requestPasswordReset(email: string): Observable<PasswordResponse> {
+    return this.http.post<PasswordResponse>(
+      `${this.API}/forgot-password`,
+      { email },
+      { withCredentials: true },
+    );
+  }
+
+  resetPassword(token: string, new_password: string, confirm_password: string): Observable<PasswordResponse> {
+    return this.http.post<PasswordResponse>(
+      `${this.API}/reset-password`,
+      { token, new_password, confirm_password },
+      { withCredentials: true },
+    );
   }
 
   logout(): Observable<void> {

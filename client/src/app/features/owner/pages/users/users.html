@@ -363,14 +363,22 @@
             <input
               formControlName="password"
               [type]="editingUser() ? 'password' : 'text'"
-              placeholder="••••••"
+              placeholder="At least 8 characters"
               class="w-full border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-[#1E5AAA] focus:ring-2 focus:ring-[#1E5AAA]/20 border-gray-300"
               [class.border-red-400]="fieldError('password')"
             />
             @if (fieldError('password')) {
-              <p class="text-red-500 text-xs mt-0.5">Minimum {{ PASSWORD_MIN_LENGTH }} characters</p>
+              @if (form.get('password')?.errors?.['maxlength']) {
+                <p class="text-red-500 text-xs mt-0.5">Maximum 72 characters</p>
+              } @else {
+                <p class="text-red-500 text-xs mt-0.5">
+                  Minimum {{ PASSWORD_MIN_LENGTH }} characters
+                </p>
+              }
             } @else if (!editingUser()) {
-              <p class="text-gray-400 text-xs mt-0.5">Defaults to the employee's last name.</p>
+              <p class="text-gray-400 text-xs mt-0.5">
+                Auto-generated for new accounts; users can change it after signing in.
+              </p>
             }
           </div>
 

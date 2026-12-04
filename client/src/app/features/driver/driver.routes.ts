@@ -19,6 +19,11 @@ export const DRIVER_ROUTES: Routes = [
         loadComponent: () =>
           import('./pages/remittances/remittances').then((m) => m.DriverRemittancesPage),
       },
+      {
+        path: 'settings/password',
+        loadComponent: () =>
+          import('../../auth/change-password/change-password').then((m) => m.ChangePasswordPage),
+      },
     ],
   },
 ];
