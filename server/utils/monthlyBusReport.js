@@ -19,6 +19,7 @@ function buildMonthlyBusReport(remittances, month) {
     const expenses = Object.fromEntries(EXPENSE_COLUMNS.map(([type]) => [type, 0]));
     return {
       date: `${month}-${day}`,
+      day: index + 1,
       grossIncome: 0,
       expenses,
       remittance: 0,

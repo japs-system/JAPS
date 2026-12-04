@@ -1194,7 +1194,7 @@ router.get("/reports/monthly-bus", async (req, res) => {
     });
 
     const heads = [
-      "Date",
+      "Day",
       "Gross Income",
       ...MONTHLY_BUS_EXPENSE_COLUMNS.map(([, label]) => label),
       "Remittance",
@@ -1208,7 +1208,7 @@ router.get("/reports/monthly-bus", async (req, res) => {
       cell.border = BOX;
     });
     headerRow.height = 32;
-    worksheet.getColumn(1).width = 14;
+    worksheet.getColumn(1).width = 8;
     heads.slice(1).forEach((_, index) => {
       worksheet.getColumn(index + 2).width = 17;
     });
@@ -1217,7 +1217,7 @@ router.get("/reports/monthly-bus", async (req, res) => {
     report.days.forEach((day, index) => {
       const row = worksheet.getRow(firstDataRow + index);
       const values = [
-        day.date,
+        day.day,
         day.grossIncome,
         ...MONTHLY_BUS_EXPENSE_COLUMNS.map(([type]) => day.expenses[type]),
         day.remittance,

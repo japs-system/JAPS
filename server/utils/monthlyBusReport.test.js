@@ -45,6 +45,7 @@ test("monthly bus report creates every day and aggregates listed expenses and re
   assert.equal(report.days.length, 28);
   assert.deepEqual(report.days[0], {
     date: "2026-02-01",
+    day: 1,
     grossIncome: 1500,
     expenses: {
       officer: 20,
@@ -61,6 +62,7 @@ test("monthly bus report creates every day and aggregates listed expenses and re
     totalRevenue: 1050,
   });
   assert.equal(report.days[1].date, "2026-02-02");
+  assert.equal(report.days[1].day, 2);
   assert.equal(report.days[1].remittance, 0);
   assert.deepEqual(report.totals, { totalExpenses: 80, totalRevenue: 1150 });
   assert.equal(EXPENSE_COLUMNS.some(([type]) => type === "miscellaneous"), false);
