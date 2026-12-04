@@ -6,6 +6,7 @@ import { catchError, forkJoin, map, of } from 'rxjs';
 import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
 import { TablePagination } from '../../../../shared/components/table-pagination/table-pagination';
+import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
 
 export interface ScheduleTrip {
   id: number;
@@ -19,7 +20,7 @@ export interface ScheduleTrip {
   arrival_time: string | null;
   status: string;
   BusModel?: { id: number; bus_number: string; plate_number: string; status?: ScheduleBus['status'] };
-  Route?: { id: number; origin: string; destination: string };
+  Route?: RouteSummary;
   driver?: { id: number; first_name: string; last_name: string; is_active?: boolean };
   conductor?: { id: number; first_name: string; last_name: string; is_active?: boolean };
 }
@@ -39,11 +40,7 @@ export interface ScheduleCrewMember {
   is_active: boolean;
 }
 
-export interface ScheduleRoute {
-  id: number;
-  origin: string;
-  destination: string;
-}
+export type ScheduleRoute = RouteSummary;
 
 // A single trip row in the multi-trip builder
 export interface TripRow {
@@ -61,6 +58,7 @@ export class Schedules implements OnInit {
   private alertService = inject(AlertService);
 
   private readonly BUSES_API = `${environment.apiUrl}/api/buses`;
+  readonly routeDisplayName = routeDisplayName;
 
   // Departures later than this after the scheduled time get a "late" badge.
   private readonly LATE_THRESHOLD_MINUTES = 10;
@@ -657,6 +655,6 @@ export class Schedules implements OnInit {
   routeLabel(routeId: number | null): string {
     if (!routeId) return '—';
     const r = this.routes().find((x) => x.id === routeId);
-    return r ? `${r.origin} → ${r.destination}` : '—';
+    return this.routeDisplayName(r);
   }
 }

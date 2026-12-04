@@ -192,7 +192,7 @@
               <i class="pi pi-map text-emerald-600 text-lg"></i>
               <span class="font-bold text-gray-800 text-base">
                 @if (trip.Route) {
-                  {{ trip.Route.origin }} → {{ trip.Route.destination }}
+                  {{ routeDisplayName(trip.Route) }}
                 } @else {
                   —
                 }
@@ -313,7 +313,7 @@
               <tr class="hover:bg-gray-50">
                 <td class="px-5 py-3 font-semibold text-gray-800">#{{ trip.trip_number }}</td>
                 <td class="px-5 py-3 text-gray-700">
-                  {{ trip.Route?.origin ?? '—' }} → {{ trip.Route?.destination ?? '—' }}
+                  {{ routeDisplayName(trip.Route) }}
                 </td>
                 <td class="px-5 py-3 text-gray-700">
                   {{ trip.departure_time | date: 'MMM d, y h:mm a' }}

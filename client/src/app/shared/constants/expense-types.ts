@@ -1,6 +1,6 @@
 /** Expense categories — mirrors server/models/expenseTypes.js. */
 export const EXPENSE_TYPES: { value: string; label: string }[] = [
-  { value: 'officer', label: 'Officer / Police' },
+  { value: 'officer', label: 'Officer' },
   { value: 'toll_fees', label: 'Toll Fees' },
   { value: 'parking', label: 'Parking' },
   { value: 'ppa', label: 'PPA (Port Authority)' },

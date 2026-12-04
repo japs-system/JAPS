@@ -23,6 +23,10 @@ const {
   dailyCrewName,
   dailyExpenseAmount,
 } = require("../utils/dailyReport");
+const {
+  EXPENSE_COLUMNS: MONTHLY_BUS_EXPENSE_COLUMNS,
+  buildMonthlyBusReport,
+} = require("../utils/monthlyBusReport");
 
 // Date columns can come back as "YYYY-MM-DD" strings or Date objects.
 const dateKey = (d) =>
@@ -211,7 +215,7 @@ router.get("/dashboard", async (req, res) => {
          FROM trip_share
          GROUP BY remittance_id
        )
-       SELECT ts.route_id, r.origin, r.destination,
+       SELECT ts.route_id, r.route_type, r.special_type, r.origin, r.destination,
               SUM((rm.net_collection + rm.cash_deposit) *
                   CASE WHEN rt.gross_all > 0
                        THEN ts.route_gross / rt.gross_all
@@ -222,7 +226,7 @@ router.get("/dashboard", async (req, res) => {
        JOIN remit_totals rt ON rt.remittance_id = ts.remittance_id
        JOIN remittances rm ON rm.id = ts.remittance_id
        JOIN routes r ON r.id = ts.route_id
-       GROUP BY ts.route_id, r.origin, r.destination
+       GROUP BY ts.route_id, r.route_type, r.special_type, r.origin, r.destination
        ORDER BY revenue DESC`,
       {
         replacements: { from: rangeFromKey, to: rangeToKey },
@@ -795,15 +799,7 @@ async function loadReport(from, to) {
 
 // Daily report: one row per active bus with its assigned crew and remittance totals.
 const EXPENSE_COLUMNS = [
-  ["officer", "Officer / Police"],
-  ["toll_fees", "Toll Fees"],
-  ["parking", "Parking"],
-  ["ppa", "PPA"],
-  ["washing", "Bus Washing"],
-  ["diesel", "Diesel (Half)"],
-  ["caller_grand_terminal", "Caller (Grand Terminal)"],
-  ["caller_calamba_terminal", "Caller (Calamba Terminal)"],
-  ["miscellaneous", "Miscellaneous"],
+  ...MONTHLY_BUS_EXPENSE_COLUMNS,
 ];
 
 function buildDailySheet(wb, buses, rows, busesWithTrips) {
@@ -833,7 +829,7 @@ function buildDailySheet(wb, buses, rows, busesWithTrips) {
     };
   });
 
-  [7, 11, 11, 10, 8, 7, 7, 5, 8, 8, 9, 9, 9, 10].forEach(
+  [7, 11, 11, 10, 8, 7, 7, 5, 8, 8, 9, 9, 10].forEach(
     (width, i) => (ws.getColumn(i + 1).width = width),
   );
   const thin = { style: "thin", color: { argb: "FF9CA3AF" } };
@@ -1121,6 +1117,143 @@ router.get("/reports/remittances", async (req, res) => {
     res.end();
   } catch (error) {
     console.error("Error building remittance report:", error);
+    if (!res.headersSent)
+      return res.status(500).json({ message: "Internal server error." });
+  }
+});
+
+router.get("/reports/monthly-bus", async (req, res) => {
+  try {
+    const month = req.query.month;
+    const busId = Number(req.query.bus_id);
+    if (
+      typeof month !== "string" ||
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) ||
+      !Number.isInteger(busId) ||
+      busId <= 0
+    ) {
+      return res.status(400).json({ message: "Choose a valid month and bus." });
+    }
+
+    const bus = await BusModel.findByPk(busId, {
+      include: [
+        { model: User, as: "assignedDriver", attributes: ["id", "first_name", "last_name"] },
+        { model: User, as: "assignedConductor", attributes: ["id", "first_name", "last_name"] },
+      ],
+    });
+    if (!bus) return res.status(404).json({ message: "Bus not found." });
+
+    const [year, monthNumber] = month.split("-").map(Number);
+    const lastDay = String(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()).padStart(2, "0");
+    const from = `${month}-01`;
+    const to = `${month}-${lastDay}`;
+    const remittances = await Remittance.findAll({
+      where: {
+        bus_id: busId,
+        status: "approved",
+        date: { [Op.between]: [from, to] },
+      },
+      include: [
+        {
+          model: RemittanceExpense,
+          attributes: ["expense_type", "amount"],
+        },
+      ],
+      order: [["date", "ASC"], ["id", "ASC"]],
+    });
+    const report = buildMonthlyBusReport(remittances, month);
+    const ExcelJS = require("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "JAPS";
+    workbook.created = new Date();
+    const worksheet = workbook.addWorksheet("Monthly Bus Report", {
+      views: [{ state: "frozen", ySplit: 6 }],
+      pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    });
+
+    const crewName = (user) =>
+      user ? [user.first_name, user.last_name].filter(Boolean).join(" ") : "—";
+    [
+      ["Bus No.", bus.bus_number],
+      ["Driver Name", crewName(bus.assignedDriver)],
+      ["Conductor Name", crewName(bus.assignedConductor)],
+      ["Month", month],
+    ].forEach(([label, value], index) => {
+      worksheet.getCell(index + 1, 1).value = label;
+      worksheet.getCell(index + 1, 1).font = { bold: true };
+      worksheet.getCell(index + 1, 2).value = value;
+    });
+
+    const heads = [
+      "Date",
+      "Gross Income",
+      ...MONTHLY_BUS_EXPENSE_COLUMNS.map(([, label]) => label),
+      "Remittance",
+    ];
+    const headerRow = worksheet.getRow(6);
+    heads.forEach((head, index) => {
+      const cell = headerRow.getCell(index + 1);
+      cell.value = head;
+      cell.font = { bold: true, color: { argb: "FF0070C0" } };
+      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+      cell.border = BOX;
+    });
+    headerRow.height = 32;
+    worksheet.getColumn(1).width = 14;
+    heads.slice(1).forEach((_, index) => {
+      worksheet.getColumn(index + 2).width = 17;
+    });
+
+    const firstDataRow = 7;
+    report.days.forEach((day, index) => {
+      const row = worksheet.getRow(firstDataRow + index);
+      const values = [
+        day.date,
+        day.grossIncome,
+        ...MONTHLY_BUS_EXPENSE_COLUMNS.map(([type]) => day.expenses[type]),
+        day.remittance,
+      ];
+      values.forEach((value, cellIndex) => {
+        const cell = row.getCell(cellIndex + 1);
+        cell.value = value;
+        cell.border = BOX;
+        if (cellIndex > 0) {
+          cell.numFmt = ACCT;
+          cell.alignment = { horizontal: "right" };
+        }
+      });
+    });
+
+    const firstTotalRow = firstDataRow + report.days.length + 1;
+    [
+      ["Total Expenses", report.totals.totalExpenses],
+      ["Total Revenue", report.totals.totalRevenue],
+    ].forEach(([label, value], index) => {
+      const row = worksheet.getRow(firstTotalRow + index);
+      worksheet.mergeCells(firstTotalRow + index, 1, firstTotalRow + index, heads.length - 1);
+      row.getCell(1).value = label;
+      row.getCell(1).font = { bold: true };
+      row.getCell(1).border = BOX;
+      const amount = row.getCell(heads.length);
+      amount.value = value;
+      amount.font = { bold: true };
+      amount.numFmt = ACCT;
+      amount.alignment = { horizontal: "right" };
+      amount.border = BOX;
+    });
+
+    const safeBusNumber = String(bus.bus_number).replace(/[^a-zA-Z0-9_-]/g, "_");
+    const filename = `JAPS-Monthly-Bus-Report_${safeBusNumber}_${month}.xlsx`;
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error("Error building monthly bus report:", error);
     if (!res.headersSent)
       return res.status(500).json({ message: "Internal server error." });
   }

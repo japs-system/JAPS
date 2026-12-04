@@ -2,6 +2,7 @@ import { Component, inject, signal, computed, OnInit } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { environment } from '../../../../../environments/environment';
+import { RouteSummary } from '../../../../shared/models/route.models';
 import { TablePagination } from '../../../../shared/components/table-pagination/table-pagination';
 import {
   RemittanceTripsTable,
@@ -40,7 +41,7 @@ interface Remittance {
     grand_total: number;
     ticket_number_start: string | null;
     ticket_number_end: string | null;
-    Route: { origin: string; destination: string } | null;
+    Route: RouteSummary | null;
     // Loaded when the details panel is opened.
     Tickets?: RemittanceTicket[];
   }[];

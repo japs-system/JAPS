@@ -139,7 +139,7 @@
                   <td class="px-5 py-3 font-medium text-gray-800">{{ trip.trip_number }}</td>
                   <td class="px-5 py-3 text-gray-600 text-xs">
                     @if (trip.Route) {
-                      {{ trip.Route.origin }} → {{ trip.Route.destination }}
+                      {{ routeDisplayName(trip.Route) }}
                     }
                   </td>
                   <td class="px-5 py-3 text-gray-600 text-xs">

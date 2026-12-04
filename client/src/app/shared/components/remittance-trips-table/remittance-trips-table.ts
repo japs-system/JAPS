@@ -1,6 +1,7 @@
 import { Component, input, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { TicketPassengerLine, ticketPassengerSummary } from '../../models/ticket.models';
+import { RouteSummary, routeDisplayName } from '../../models/route.models';
 
 export interface RemittanceTicket {
   id: number;
@@ -22,7 +23,7 @@ export interface RemittanceTrip {
   grand_total: number;
   ticket_number_start: string | null;
   ticket_number_end: string | null;
-  Route: { origin: string; destination: string } | null;
+  Route: RouteSummary | null;
   // Undefined while the tickets are still being loaded.
   Tickets?: RemittanceTicket[];
 }
@@ -35,6 +36,7 @@ export interface RemittanceTrip {
 })
 export class RemittanceTripsTable {
   trips = input.required<RemittanceTrip[]>();
+  readonly routeDisplayName = routeDisplayName;
 
   expandedTripId = signal<number | null>(null);
 

@@ -6,6 +6,7 @@ import {
   DashboardRangePreset,
   DashboardRangeService,
 } from '../../../../core/services/dashboard-range.service';
+import { routeDisplayName } from '../../../../shared/models/route.models';
 
 export type { DashboardRangePreset };
 
@@ -50,10 +51,12 @@ interface DashboardData {
   daily_passengers: { date: string; total: string }[];
   route_profit: {
     route_id: number;
+    route_type?: 'regular' | 'special';
+    special_type?: string | null;
     revenue: string;
     trip_count: string;
-    origin: string;
-    destination: string;
+    origin: string | null;
+    destination: string | null;
     stops?: { name: string; revenue: number; passengers: number }[];
   }[];
   peak_hours: { hour: number; ticket_count: string }[];
@@ -94,6 +97,7 @@ export class Dashboard implements OnInit {
   private http = inject(HttpClient);
   private rangeState = inject(DashboardRangeService);
   private readonly API = `${environment.apiUrl}/api/owner`;
+  readonly routeDisplayName = routeDisplayName;
 
   loading = signal(true);
   dash = signal<DashboardData | null>(null);
@@ -277,7 +281,7 @@ export class Dashboard implements OnInit {
       const maxStop = Math.max(...stops.map((s) => s.revenue), 1);
       return {
         id: r.route_id,
-        label: `${r.origin} – ${r.destination}`,
+        label: this.routeDisplayName(r),
         revenue: Number(r.revenue),
         trips: Number(r.trip_count),
         stops: stops.map((s) => ({ ...s, pct: (s.revenue / maxStop) * 100 })),

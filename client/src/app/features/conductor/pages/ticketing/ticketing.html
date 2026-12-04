@@ -14,11 +14,16 @@
     <option value="" disabled [selected]="!selectedTripId()">— Select a trip —</option>
     @for (t of trips(); track t.id) {
       <option [value]="t.id" [selected]="selectedTripId() === t.id">
-        Trip #{{ t.trip_number }} · {{ t.Route?.origin }} → {{ t.Route?.destination }} · Bus
+        Trip #{{ t.trip_number }} · {{ routeDisplayName(t.Route) }} · Bus
         {{ t.BusModel?.bus_number }} ({{ t.status }})
       </option>
     }
   </select>
+  @if (specialTripCount() > 0) {
+    <p class="text-xs text-gray-500 mt-2">
+      Special trips are completed and reported through Remittances using manual collection entry.
+    </p>
+  }
 </div>
 
 @if (selectedTrip()) {
@@ -219,7 +224,7 @@
           <div>
             <span class="text-[10px] text-gray-400 block mb-0.5">Route</span>
             <span class="font-bold text-base text-white"
-              >{{ selectedTrip()?.Route?.origin }} → {{ selectedTrip()?.Route?.destination }}</span
+              >{{ routeDisplayName(selectedTrip()?.Route) }}</span
             >
           </div>
           <div class="grid grid-cols-2 gap-2">

@@ -188,7 +188,7 @@
               <i class="pi pi-map-marker text-[#1E5AAA] mt-0.5 shrink-0 text-sm"></i>
               <div>
                 <p class="font-semibold text-gray-800 text-sm leading-snug">
-                  {{ trip.Route?.origin ?? '—' }} → {{ trip.Route?.destination ?? '—' }}
+                  {{ routeDisplayName(trip.Route) }}
                 </p>
                 @if (trip.Route?.distance_km) {
                   <p class="text-xs text-gray-400 mt-0.5">{{ trip.Route?.distance_km }} km</p>
@@ -257,30 +257,42 @@
               </div>
             } @else if (trip.status === 'ongoing') {
               <div class="flex gap-2">
-                <a
-                  [routerLink]="['/conductor/ticketing']"
-                  [queryParams]="{ tripId: trip.id }"
-                  class="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold py-2.5 rounded-xl text-sm transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <i class="pi pi-ticket text-sm"></i> Ticketing
-                </a>
+                @if (trip.Route?.route_type !== 'special') {
+                  <a
+                    [routerLink]="['/conductor/ticketing']"
+                    [queryParams]="{ tripId: trip.id }"
+                    class="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold py-2.5 rounded-xl text-sm transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <i class="pi pi-ticket text-sm"></i> Ticketing
+                  </a>
+                }
                 <button
                   (click)="updateStatus(trip.id, 'completed')"
                   [disabled]="updatingId() === trip.id"
-                  class="w-11 h-11 flex items-center justify-center bg-green-600 hover:bg-green-700 text-white rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  class="flex items-center justify-center bg-green-600 hover:bg-green-700 text-white rounded-xl transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  [class.w-11]="trip.Route?.route_type !== 'special'"
+                  [class.h-11]="trip.Route?.route_type !== 'special'"
+                  [class.flex-1]="trip.Route?.route_type === 'special'"
+                  [class.py-2.5]="trip.Route?.route_type === 'special'"
                   title="Mark done"
                 >
                   <i class="pi pi-check text-sm"></i>
                 </button>
               </div>
             } @else if (trip.status === 'completed') {
-              <a
-                [routerLink]="['/conductor/ticketing']"
-                [queryParams]="{ tripId: trip.id }"
-                class="flex w-full bg-gray-100 hover:bg-gray-200 text-gray-600 font-semibold py-2.5 rounded-xl text-sm transition-colors items-center justify-center gap-1.5"
-              >
-                <i class="pi pi-eye text-sm"></i> View Tickets
-              </a>
+              @if (trip.Route?.route_type === 'special') {
+                <p class="text-xs text-gray-500 text-center py-2.5">
+                  Enter collection in Remittances.
+                </p>
+              } @else {
+                <a
+                  [routerLink]="['/conductor/ticketing']"
+                  [queryParams]="{ tripId: trip.id }"
+                  class="flex w-full bg-gray-100 hover:bg-gray-200 text-gray-600 font-semibold py-2.5 rounded-xl text-sm transition-colors items-center justify-center gap-1.5"
+                >
+                  <i class="pi pi-eye text-sm"></i> View Tickets
+                </a>
+              }
             } @else {
               <p class="text-xs text-red-400 italic flex items-center gap-1 py-1">
                 <i class="pi pi-info-circle"></i> Cancelled
@@ -365,7 +377,7 @@
                 <td class="px-5 py-3 font-bold text-gray-800">{{ trip.trip_number }}</td>
                 <td class="px-5 py-3">
                   <p class="font-medium text-gray-800 text-xs">
-                    {{ trip.Route?.origin }} → {{ trip.Route?.destination }}
+                    {{ routeDisplayName(trip.Route) }}
                   </p>
                   @if (trip.Route?.distance_km) {
                     <p class="text-[10px] text-gray-400">{{ trip.Route?.distance_km }} km</p>
@@ -436,14 +448,16 @@
                         <i class="pi pi-times text-sm"></i>
                       </button>
                     } @else if (trip.status === 'ongoing') {
-                      <a
-                        [routerLink]="['/conductor/ticketing']"
-                        [queryParams]="{ tripId: trip.id }"
-                        class="p-1.5 text-gray-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors"
-                        title="Ticketing"
-                      >
-                        <i class="pi pi-ticket text-sm"></i>
-                      </a>
+                      @if (trip.Route?.route_type !== 'special') {
+                        <a
+                          [routerLink]="['/conductor/ticketing']"
+                          [queryParams]="{ tripId: trip.id }"
+                          class="p-1.5 text-gray-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors"
+                          title="Ticketing"
+                        >
+                          <i class="pi pi-ticket text-sm"></i>
+                        </a>
+                      }
                       <button
                         (click)="updateStatus(trip.id, 'completed')"
                         [disabled]="updatingId() === trip.id"
@@ -453,14 +467,16 @@
                         <i class="pi pi-check text-sm"></i>
                       </button>
                     } @else if (trip.status === 'completed') {
-                      <a
-                        [routerLink]="['/conductor/ticketing']"
-                        [queryParams]="{ tripId: trip.id }"
-                        class="p-1.5 text-gray-400 hover:text-[#1E5AAA] hover:bg-blue-50 rounded-lg transition-colors"
-                        title="View tickets"
-                      >
-                        <i class="pi pi-eye text-sm"></i>
-                      </a>
+                      @if (trip.Route?.route_type !== 'special') {
+                        <a
+                          [routerLink]="['/conductor/ticketing']"
+                          [queryParams]="{ tripId: trip.id }"
+                          class="p-1.5 text-gray-400 hover:text-[#1E5AAA] hover:bg-blue-50 rounded-lg transition-colors"
+                          title="View tickets"
+                        >
+                          <i class="pi pi-eye text-sm"></i>
+                        </a>
+                      }
                     } @else {
                       <span class="text-[10px] text-red-400 italic px-1">Cancelled</span>
                     }

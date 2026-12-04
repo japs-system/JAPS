@@ -54,7 +54,7 @@
     >
       <option value="">All Routes</option>
       @for (r of routes(); track r.id) {
-        <option [value]="r.id">{{ r.origin }} → {{ r.destination }}</option>
+        <option [value]="r.id">{{ routeDisplayName(r) }}</option>
       }
     </select>
     <select
@@ -218,9 +218,9 @@
               @if (trip.Route) {
                 <div
                   class="max-w-[260px] truncate"
-                  [title]="trip.Route.origin + ' → ' + trip.Route.destination"
+                  [title]="routeDisplayName(trip.Route)"
                 >
-                  {{ trip.Route.origin }} → {{ trip.Route.destination }}
+                  {{ routeDisplayName(trip.Route) }}
                 </div>
               } @else {
                 —
@@ -463,7 +463,7 @@
                 >
                   <option value="">— Route —</option>
                   @for (r of scheduleRoutes(); track r.id) {
-                    <option [value]="r.id" [selected]="row.route_id === r.id">{{ r.origin }} → {{ r.destination }}</option>
+                    <option [value]="r.id" [selected]="row.route_id === r.id">{{ routeDisplayName(r) }}</option>
                   }
                 </select>
 

@@ -5,6 +5,7 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
 import { RemittanceTripsTable } from '../../../../shared/components/remittance-trips-table/remittance-trips-table';
+import { RouteSummary } from '../../../../shared/models/route.models';
 
 interface RemittanceDetail {
   id: number;
@@ -40,7 +41,7 @@ interface RemittanceDetail {
     grand_total: number;
     ticket_number_start: string | null;
     ticket_number_end: string | null;
-    Route: { origin: string; destination: string } | null;
+    Route: RouteSummary | null;
   }[];
 }
 
