@@ -20,7 +20,7 @@
 		"exceljs": "^4.4.0",
 		"express": "^5.2.1",
 		"jsonwebtoken": "^9.0.3",
-		"ml-random-forest": "^2.1.0",
+		"ml-regression": "^6.3.0",
 		"nodemailer": "^9.0.3",
 		"pg": "^8.22.0",
 		"sequelize": "^6.37.8"

@@ -1,8 +1,5 @@
-const { isReadyForML } = require("./dataReadinessCheck");
-const { trainModel, predictNext } = require("./forecastModel");
 const {
   linearRegression,
-  expSmooth,
   computeSeasonalFactors,
 } = require("./statistical");
 
@@ -19,22 +16,14 @@ function toDateOnlyString(d) {
 
 function buildDailyForecast(rows, { daysAhead = 7, useSeasonalBlend = false } = {}) {
   if (rows.length === 0) {
-    return { method: "statistical", predictions: [], seasonalFactors: computeSeasonalFactors(rows) };
+    return {
+      method: "linear_regression",
+      predictions: [],
+      seasonalFactors: computeSeasonalFactors(rows),
+    };
   }
 
   const seasonalFactors = computeSeasonalFactors(rows);
-  const readiness = isReadyForML(rows);
-
-  if (readiness.ready) {
-    try {
-      const model = trainModel(rows);
-      const predictions = predictNext(model, rows, daysAhead);
-      return { method: "ml", predictions, seasonalFactors };
-    } catch (err) {
-      console.warn("ML forecast failed, falling back to statistical method:", err.message);
-    }
-  }
-
   const points = useSeasonalBlend
     ? rows.map((r, i) => ({ x: i, y: r.value }))
     : rows.map((r, i) => {
@@ -57,31 +46,16 @@ function buildDailyForecast(rows, { daysAhead = 7, useSeasonalBlend = false } = 
       : Math.max(0, Math.round(trendVal * seasonalFactors[dow]));
     predictions.push({ date: toDateOnlyString(dt), predicted });
   }
-  return { method: "statistical", predictions, seasonalFactors };
+  return { method: "linear_regression", predictions, seasonalFactors };
 }
 
 function buildUtilForecast(rows) {
-  const readiness = isReadyForML(rows);
-
-  if (readiness.ready) {
-    try {
-      const model = trainModel(rows);
-      const predictions = predictNext(model, rows, 1);
-      return {
-        method: "ml",
-        predictedTomorrow: Math.min(100, predictions[0]?.predicted ?? 0),
-      };
-    } catch (err) {
-      console.warn("Utilisation ML forecast failed, falling back:", err.message);
-    }
-  }
-
-  const values = rows.map((r) => r.value);
-  const smoothed = expSmooth(values);
-  const predictedTomorrow = smoothed.length
-    ? Math.min(100, Math.round(smoothed[smoothed.length - 1]))
-    : 0;
-  return { method: "statistical", predictedTomorrow };
+  const lr = linearRegression(rows.map((r, i) => ({ x: i, y: r.value })));
+  const predictedTomorrow = Math.max(
+    0,
+    Math.min(100, Math.round(lr.predict(rows.length))),
+  );
+  return { method: "linear_regression", predictedTomorrow };
 }
 
 module.exports = { buildDailyForecast, buildUtilForecast };

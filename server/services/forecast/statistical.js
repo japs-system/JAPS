@@ -1,27 +1,28 @@
+const { SLR } = require("ml-regression");
+
 function linearRegression(points) {
-  const n = points.length;
-  if (n < 2)
+  const mean = points.length
+    ? points.reduce((sum, point) => sum + point.y, 0) / points.length
+    : 0;
+  const xValues = new Set(points.map((point) => point.x));
+
+  if (points.length < 2 || xValues.size < 2) {
     return {
       slope: 0,
-      intercept: points[0]?.y ?? 0,
-      predict: () => points[0]?.y ?? 0,
+      intercept: mean,
+      predict: () => mean,
     };
-  const sumX = points.reduce((s, p) => s + p.x, 0);
-  const sumY = points.reduce((s, p) => s + p.y, 0);
-  const sumXY = points.reduce((s, p) => s + p.x * p.y, 0);
-  const sumX2 = points.reduce((s, p) => s + p.x * p.x, 0);
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
-  const intercept = (sumY - slope * sumX) / n;
-  return { slope, intercept, predict: (x) => slope * x + intercept };
-}
-
-function expSmooth(values, alpha = 0.3) {
-  if (!values.length) return [];
-  const result = [values[0]];
-  for (let i = 1; i < values.length; i++) {
-    result.push(alpha * values[i] + (1 - alpha) * result[i - 1]);
   }
-  return result;
+
+  const model = new SLR(
+    points.map((point) => point.x),
+    points.map((point) => point.y),
+  );
+  return {
+    slope: model.slope,
+    intercept: model.intercept,
+    predict: (x) => model.predict(x),
+  };
 }
 
 function computeSeasonalFactors(rows) {
@@ -37,4 +38,4 @@ function computeSeasonalFactors(rows) {
   return dowAvg.map((v) => v / globalAvg);
 }
 
-module.exports = { linearRegression, expSmooth, computeSeasonalFactors };
+module.exports = { linearRegression, computeSeasonalFactors };

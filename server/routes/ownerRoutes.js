@@ -514,8 +514,7 @@ router.delete("/remittances/:id", async (req, res) => {
 
 // ═══════════════════════════════════════════════════════════════════════════
 // GET /api/owner/forecast
-// Forecasting & predictive analytics — ML (Random Forest) when enough data is
-// available, falling back to statistical methods otherwise (see
+// Forecasting & predictive analytics using linear regression (see
 // server/services/forecast/buildForecast.js).
 // ═══════════════════════════════════════════════════════════════════════════
 router.get("/forecast", async (req, res) => {
