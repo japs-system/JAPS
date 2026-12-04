@@ -7,9 +7,9 @@ const { sendPasswordResetEmail } = require("../config/mailer");
 const { validateNewPassword } = require("../utils/passwordPolicy");
 
 const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
-const PASSWORD_RESET_ROLES = ["driver", "conductor"];
+const PASSWORD_CHANGE_ROLES = ["driver", "conductor"];
 const PASSWORD_RESET_MESSAGE =
-  "If an active driver or conductor account matches that email, password reset instructions will be sent.";
+  "If an active account matches that email, password reset instructions will be sent.";
 const ROLE_REDIRECT = {
   owner: "/owner/dashboard",
   admin_staff: "/owner/dashboard",
@@ -89,7 +89,7 @@ const changePassword = async (req, res) => {
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!user || !PASSWORD_RESET_ROLES.includes(user.role) || !user.is_active) {
+    if (!user || !PASSWORD_CHANGE_ROLES.includes(user.role) || !user.is_active) {
       await transaction.rollback();
       return res.status(403).json({ message: "Password changes are unavailable for this account." });
     }
@@ -132,7 +132,7 @@ const requestPasswordReset = async (req, res) => {
     where: {
       [Op.and]: [
         where(fn("LOWER", col("email")), email),
-        { role: { [Op.in]: PASSWORD_RESET_ROLES }, is_active: true },
+        { is_active: true },
       ],
     },
   });
@@ -176,7 +176,6 @@ const resetPassword = async (req, res) => {
       where: {
         password_reset_token_hash: tokenHash,
         password_reset_expires_at: { [Op.gt]: new Date() },
-        role: { [Op.in]: PASSWORD_RESET_ROLES },
         is_active: true,
       },
       transaction,

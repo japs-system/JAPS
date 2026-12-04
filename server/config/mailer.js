@@ -108,7 +108,7 @@ const sendAccountCredentialsEmail = async ({ to, employee_id, username, password
 const sendPasswordResetEmail = async ({ to, resetUrl }) => {
 	const html = renderEmail({
 		heading: "Reset your JAPS password",
-		intro: "We received a request to reset the password for your driver or conductor account.",
+		intro: "We received a request to reset the password for your JAPS account.",
 		note: "This link expires in 15 minutes and can only be used once. If you did not request this, you can ignore this email.",
 		ctaLabel: "Reset Password",
 		ctaUrl: resetUrl,
