@@ -103,7 +103,7 @@
       <h3 class="text-sm font-semibold text-gray-700">Seven-day Forecast Performance</h3>
       <p class="text-xs text-gray-400 mt-1">
         Chronological 80:20 split; non-overlapping seven-day forecasts across the holdout.
-        NMAE = MAE ÷ mean actual × 100%.
+        NMAE = MAE ÷ mean actual × 100%; target is 15% or lower.
       </p>
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -142,6 +142,20 @@
             <p class="text-xs text-gray-400">
               Test: {{ metric.result.test_start_date }} to {{ metric.result.evaluated_through }}
             </p>
+            <p class="text-xs text-gray-400">
+              Ridge regularization: {{ metric.result.ridge_alpha | number: '1.0-2' }}
+            </p>
+            @if (metric.result.within_threshold === null) {
+              <p class="text-xs text-gray-400 mt-1">15% target unavailable: mean actual is zero.</p>
+            } @else {
+              <p
+                class="text-xs font-semibold mt-1"
+                [class.text-green-700]="metric.result.within_threshold"
+                [class.text-red-600]="!metric.result.within_threshold"
+              >
+                {{ metric.result.within_threshold ? 'Within 15% target' : 'Above 15% target' }}
+              </p>
+            }
           } @else {
             <p class="text-sm text-amber-700">
               Seven-day backtest metrics are unavailable until there is enough training and holdout history.

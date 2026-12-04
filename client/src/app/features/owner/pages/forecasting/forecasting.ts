@@ -26,11 +26,13 @@ interface ForecastAccuracy {
   reason: string | null;
   mae: number | null;
   nmae_percent: number | null;
+  within_threshold: boolean | null;
   train_days: number;
   train_samples: number;
   holdout_days: number;
   forecast_windows: number;
   evaluated_days: number;
+  ridge_alpha: number;
   training_end_date: string | null;
   test_start_date: string | null;
   evaluated_through: string | null;
