@@ -3,6 +3,7 @@ import { HttpClientTestingModule, HttpTestingController } from '@angular/common/
 import { provideRouter } from '@angular/router';
 import { TicketingPage } from './ticketing';
 import { PrinterSetupService } from '../../../../core/services/printer-setup.service';
+import { AlertService } from '../../../../core/services/alert.service';
 import { environment } from '../../../../../environments/environment';
 
 describe('TicketingPage', () => {
@@ -26,6 +27,7 @@ describe('TicketingPage', () => {
           provide: PrinterSetupService,
           useValue: {
             printTicketImage,
+            isConnected: () => false,
           },
         },
       ],
@@ -119,6 +121,7 @@ describe('TicketingPage', () => {
     });
     req.flush({
       ticket: {
+        id: 501,
         ticket_number: '1-3',
         boarding_point: 'Manila',
         dropping_point: 'Baguio',
@@ -137,6 +140,7 @@ describe('TicketingPage', () => {
     // component's own double-rAF wait resolves and reads it.
     fixture.detectChanges();
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(printTicketImage).toHaveBeenCalledTimes(1);
     const printedReceipt = printTicketImage.mock.calls[0][0] as HTMLElement;
@@ -144,9 +148,146 @@ describe('TicketingPage', () => {
     expect(printedReceipt.textContent).toContain('BUS NO:');
     expect(printedReceipt.textContent).toContain('Total:');
     expect(printedReceipt.textContent).not.toContain('PLATE NO:');
+    expect(component.pendingPrintResolution()?.action).toBe('confirm');
 
-    // printTicketSubmit()'s success handler also refreshes trips & passenger counts.
+    component.confirmPrintedTicket();
+    const confirmRequest = httpMock.expectOne(`${environment.apiUrl}/api/conductor/tickets/501/confirm-print`);
+    confirmRequest.flush({
+      ticket: { id: 501, status: 'issued' },
+      trip: {
+        id: 1,
+        grand_total: 26,
+        ticket_number_start: '1',
+        ticket_number_end: '3',
+      },
+    });
+    await fixture.whenStable();
+
+    // Recording a confirmed print refreshes trips and passenger counts.
     httpMock.expectOne(`${environment.apiUrl}/api/conductor/trips`).flush([]);
     httpMock.expectOne(`${environment.apiUrl}/api/conductor/trips/1/passenger-counts`).flush([]);
+  });
+
+  it('voids a ticket and reports a disconnected printer without recording a fare', async () => {
+    const printer = TestBed.inject(PrinterSetupService);
+    vi.spyOn(printer, 'isConnected').mockReturnValue(false);
+    printTicketImage.mockRejectedValue(new Error('Printer not connected.'));
+
+    component.selectedTripId.set(1);
+    component.trips.set([
+      {
+        id: 1,
+        trip_number: 1,
+        status: 'ongoing',
+        departure_time: new Date().toISOString(),
+        grand_total: 0,
+        ticket_number_start: null,
+        ticket_number_end: null,
+        ticket_passenger_count: 0,
+        ticket_number_count: 0,
+        BusModel: { id: 1, bus_number: 'BUS-01', plate_number: 'ABC-123', capacity: 40 },
+        Route: { id: 1, origin: 'Manila', destination: 'Baguio', distance_km: 250 },
+      },
+    ]);
+    component.ticketForm.patchValue({
+      boarding_km: 0,
+      dropping_km: 5,
+      quantities: { regular: 1, student: 0, senior_citizen: 0, pwd: 0 },
+    });
+
+    const alertService = TestBed.inject(AlertService);
+    const showError = vi.spyOn(alertService, 'error');
+    component.printTicketSubmit();
+
+    httpMock.expectOne(`${environment.apiUrl}/api/conductor/trips/1/tickets`).flush({
+      ticket: {
+        id: 502,
+        ticket_number: '1',
+        boarding_point: 'Manila',
+        dropping_point: 'Baguio',
+        distance_km: 5,
+        fare: 10,
+        passenger_count: 1,
+        passengers: [{ category: 'regular', quantity: 1, unit_fare: 10, subtotal: 10 }],
+      },
+    });
+    fixture.detectChanges();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const voidRequest = httpMock.expectOne(
+      `${environment.apiUrl}/api/conductor/tickets/502/void-print`,
+    );
+    expect(voidRequest.request.body).toEqual({ reason: 'printer_disconnected' });
+    voidRequest.flush({ ticket: { id: 502, status: 'voided' } });
+    await fixture.whenStable();
+
+    httpMock.expectNone(`${environment.apiUrl}/api/conductor/tickets/502/confirm-print`);
+    expect(showError).toHaveBeenCalledWith(
+      'Ticket Voided',
+      expect.stringContaining('Bluetooth printer disconnected'),
+    );
+    expect(component.trips()[0].grand_total).toBe(0);
+    expect(component.trips()[0].ticket_passenger_count).toBe(0);
+  });
+
+  it('voids a ticket when the conductor confirms no paper came out', async () => {
+    component.selectedTripId.set(1);
+    component.trips.set([
+      {
+        id: 1,
+        trip_number: 1,
+        status: 'ongoing',
+        departure_time: new Date().toISOString(),
+        grand_total: 0,
+        ticket_number_start: null,
+        ticket_number_end: null,
+        ticket_passenger_count: 0,
+        ticket_number_count: 0,
+        BusModel: { id: 1, bus_number: 'BUS-01', plate_number: 'ABC-123', capacity: 40 },
+        Route: { id: 1, origin: 'Manila', destination: 'Baguio', distance_km: 250 },
+      },
+    ]);
+    component.ticketForm.patchValue({
+      boarding_km: 0,
+      dropping_km: 5,
+      quantities: { regular: 1, student: 0, senior_citizen: 0, pwd: 0 },
+    });
+
+    const alertService = TestBed.inject(AlertService);
+    const showError = vi.spyOn(alertService, 'error');
+    component.printTicketSubmit();
+    httpMock.expectOne(`${environment.apiUrl}/api/conductor/trips/1/tickets`).flush({
+      ticket: {
+        id: 503,
+        ticket_number: '1',
+        boarding_point: 'Manila',
+        dropping_point: 'Baguio',
+        distance_km: 5,
+        fare: 10,
+        passenger_count: 1,
+        passengers: [{ category: 'regular', quantity: 1, unit_fare: 10, subtotal: 10 }],
+      },
+    });
+    fixture.detectChanges();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(component.pendingPrintResolution()?.action).toBe('confirm');
+    component.voidUnprintedTicket();
+    const voidRequest = httpMock.expectOne(
+      `${environment.apiUrl}/api/conductor/tickets/503/void-print`,
+    );
+    expect(voidRequest.request.body).toEqual({ reason: 'paper_or_printer_error' });
+    voidRequest.flush({ ticket: { id: 503, status: 'voided' } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    httpMock.expectNone(`${environment.apiUrl}/api/conductor/tickets/503/confirm-print`);
+    expect(showError).toHaveBeenCalledWith(
+      'Ticket Voided',
+      expect.stringContaining('No ticket came out of the printer'),
+    );
+    expect(component.trips()[0].grand_total).toBe(0);
+    expect(component.trips()[0].ticket_passenger_count).toBe(0);
   });
 });

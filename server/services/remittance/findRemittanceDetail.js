@@ -53,6 +53,8 @@ const findRemittanceDetail = async (where) => {
           },
           {
             model: Ticket,
+            where: { status: "issued" },
+            required: false,
             attributes: [
               "id",
               "ticket_number",

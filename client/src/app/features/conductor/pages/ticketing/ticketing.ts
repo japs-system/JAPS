@@ -9,6 +9,7 @@ import { PrinterSetupService } from '../../../../core/services/printer-setup.ser
 import { environment } from '../../../../../environments/environment';
 import { TicketPassengerLine } from '../../../../shared/models/ticket.models';
 import { RouteSummary, routeDisplayName } from '../../../../shared/models/route.models';
+import { firstValueFrom } from 'rxjs';
 
 export interface Trip {
   id: number;
@@ -19,6 +20,7 @@ export interface Trip {
   ticket_number_start: string | null;
   ticket_number_end: string | null;
   ticket_passenger_count?: number | string;
+  ticket_number_count?: number | string;
   BusModel?: {
     id: number;
     bus_number: string;
@@ -47,6 +49,15 @@ export interface PassengerCount {
 export interface RouteStopPoint {
   name: string;
   km_from_origin: number;
+}
+
+interface PendingPrintResolution {
+  ticketId: number;
+  tripId: number;
+  passengerCount: number;
+  action: 'confirm' | 'void' | 'record';
+  reason?: 'printer_disconnected' | 'paper_or_printer_error' | 'print_request_failed';
+  failureMessage?: string;
 }
 
 export const PASSENGER_CATEGORIES = ['regular', 'student', 'senior_citizen', 'pwd'] as const;
@@ -92,7 +103,7 @@ export class TicketingPage implements OnInit {
   ticketNumberPreview = computed(() => {
     const trip = this.selectedTrip();
     const issuedPassengers =
-      Number(trip?.ticket_passenger_count) ||
+      Number(trip?.ticket_number_count ?? trip?.ticket_passenger_count) ||
       this.passengerCounts().reduce((sum, item) => sum + Number(item.count), 0);
     const start = issuedPassengers + 1;
     const count = this.totalPassengers();
@@ -107,6 +118,8 @@ export class TicketingPage implements OnInit {
   isPrinting = signal(false);
   /** True while a receipt is being sent to the thermal printer. */
   isSendingToPrinter = signal(false);
+  pendingPrintResolution = signal<PendingPrintResolution | null>(null);
+  isResolvingPrint = signal(false);
 
   readonly CATEGORIES = PASSENGER_CATEGORIES;
   // Mirror of the form's value as a signal so fares below can be computed reactively.
@@ -312,49 +325,70 @@ export class TicketingPage implements OnInit {
       .post<any>(`${this.API}/trips/${tripId}/tickets`, payload, { withCredentials: true })
       .subscribe({
         next: async (res) => {
-          this.isPrinting.set(false);
-          // Receipt shows the server's figures (it recomputes fares authoritatively).
-          const passengers: TicketPassengerLine[] = res.ticket?.passengers ?? this.fareLines();
+          const ticketId = Number(res.ticket?.id);
+          if (!Number.isInteger(ticketId) || ticketId <= 0) {
+            this.isPrinting.set(false);
+            this.alertService.error(
+              'Ticket Not Printed',
+              'The server did not return a valid ticket record. No fare or passenger count was recorded.',
+            );
+            return;
+          }
+
+          const passengers: TicketPassengerLine[] = res.ticket.passengers ?? this.fareLines();
           const printed = {
-            ticketNumber: res.ticket?.ticket_number,
+            ticketNumber: res.ticket.ticket_number,
             passengers,
             passengerCount:
-              res.ticket?.passenger_count ?? passengers.reduce((sum, l) => sum + l.quantity, 0),
-            boardingPoint: res.ticket?.boarding_point,
-            droppingPoint: res.ticket?.dropping_point,
-            distance: res.ticket?.distance_km,
-            fare: res.ticket?.fare,
+              res.ticket.passenger_count ?? passengers.reduce((sum, line) => sum + line.quantity, 0),
+            boardingPoint: res.ticket.boarding_point,
+            droppingPoint: res.ticket.dropping_point,
+            distance: res.ticket.distance_km,
+            fare: res.ticket.fare,
             date: new Date(),
             route: this.selectedTrip()?.Route,
             bus: this.selectedTrip()?.BusModel,
           };
-          this.lastPrintedTicket.set(printed);
+
           this.trips.update((trips) =>
             trips.map((trip) =>
               trip.id === tripId
                 ? {
                     ...trip,
-                    ticket_number_start: res.trip?.ticket_number_start ?? trip.ticket_number_start,
-                    ticket_number_end: res.trip?.ticket_number_end ?? trip.ticket_number_end,
-                    ticket_passenger_count:
-                      Number(trip.ticket_passenger_count ?? 0) + printed.passengerCount,
+                    ticket_number_count:
+                      Number(trip.ticket_number_count ?? trip.ticket_passenger_count ?? 0) +
+                      printed.passengerCount,
                   }
                 : trip,
             ),
           );
+          this.lastPrintedTicket.set(printed);
           this.showPrintModal.set(true);
-          // Ready for the next group: the stops are kept, every passenger count goes back to 0.
-          this.ticketForm.get('quantities')?.reset(EMPTY_QUANTITIES);
+          try {
+            await this.waitForRender();
+            await this.sendReceiptToPrinter();
+          } catch (error) {
+            const failure = this.describePrintFailure(error);
+            this.pendingPrintResolution.set({
+              ticketId,
+              tripId,
+              passengerCount: printed.passengerCount,
+              action: 'void',
+              reason: failure.reason,
+              failureMessage: failure.message,
+            });
+            await this.voidUnprintedTicket();
+            this.isPrinting.set(false);
+            return;
+          }
 
-          // Wait for the modal (and its receipt content ref) to actually render.
-          await this.waitForRender();
-          this.sendReceiptToPrinter();
-
-          this.alertService.success('Success', 'Ticket generated and sent to printing terminal.');
-
-          // Refresh local trip info & counts
-          this.loadTrips();
-          this.loadPassengerCounts(tripId);
+          this.pendingPrintResolution.set({
+            ticketId,
+            tripId,
+            passengerCount: printed.passengerCount,
+            action: 'confirm',
+          });
+          this.isPrinting.set(false);
         },
         error: (err) => {
           this.isPrinting.set(false);
@@ -372,36 +406,145 @@ export class TicketingPage implements OnInit {
   }
 
   closePrintModal(): void {
+    if (this.pendingPrintResolution()) return;
     this.showPrintModal.set(false);
+  }
+
+  async confirmPrintedTicket(): Promise<void> {
+    const pending = this.pendingPrintResolution();
+    if (!pending || !['confirm', 'record'].includes(pending.action)) return;
+
+    this.isResolvingPrint.set(true);
+    try {
+      const result = await firstValueFrom(
+        this.http.post<any>(
+          `${this.API}/tickets/${pending.ticketId}/confirm-print`,
+          {},
+          { withCredentials: true },
+        ),
+      );
+      this.trips.update((trips) =>
+        trips.map((trip) =>
+          trip.id === pending.tripId
+            ? {
+                ...trip,
+                grand_total: result.trip.grand_total,
+                ticket_number_start: result.trip.ticket_number_start,
+                ticket_number_end: result.trip.ticket_number_end,
+                ticket_passenger_count:
+                  Number(trip.ticket_passenger_count ?? 0) + pending.passengerCount,
+              }
+            : trip,
+        ),
+      );
+      this.ticketForm.get('quantities')?.reset(EMPTY_QUANTITIES);
+      this.pendingPrintResolution.set(null);
+      this.showPrintModal.set(false);
+      this.alertService.success('Success', 'Ticket printed and recorded successfully.');
+      this.loadTrips();
+      this.loadPassengerCounts(pending.tripId);
+    } catch {
+      this.pendingPrintResolution.update((current) =>
+        current ? { ...current, action: 'record' } : current,
+      );
+      this.alertService.error(
+        'Ticket Printed, Not Recorded',
+        'The printer output was confirmed, but the system could not record the ticket. Do not reprint it. Retry recording this pending ticket when the connection is restored.',
+      );
+    } finally {
+      this.isResolvingPrint.set(false);
+    }
+  }
+
+  async voidUnprintedTicket(): Promise<void> {
+    const pending = this.pendingPrintResolution();
+    if (!pending || pending.action === 'record') return;
+
+    this.isResolvingPrint.set(true);
+    try {
+      await firstValueFrom(
+        this.http.post(
+          `${this.API}/tickets/${pending.ticketId}/void-print`,
+          { reason: pending.reason ?? 'paper_or_printer_error' },
+          { withCredentials: true },
+        ),
+      );
+      this.pendingPrintResolution.set(null);
+      this.showPrintModal.set(false);
+      this.alertService.error(
+        'Ticket Voided',
+        pending.failureMessage ??
+          'No ticket came out of the printer. The ticket was voided and was not recorded. Check the paper and printer before issuing a new ticket.',
+      );
+    } catch {
+      this.pendingPrintResolution.update((current) =>
+        current ? { ...current, action: 'void' } : current,
+      );
+      this.alertService.error(
+        'Ticket Not Yet Voided',
+        'The ticket remains pending and is excluded from totals and ticket lists. Do not reprint it. Restore the system connection and retry voiding this ticket.',
+      );
+    } finally {
+      this.isResolvingPrint.set(false);
+    }
   }
 
   /** Prints another copy of the receipt shown in the modal on the thermal printer. */
   reprintReceipt(): void {
-    this.sendReceiptToPrinter();
+    this.sendReceiptToPrinter().catch((error) => {
+      const failure = this.describePrintFailure(error);
+      this.alertService.error(
+        'Reprint Failed',
+        `The original ticket remains recorded. ${failure.message.replace('The ticket was voided and was not recorded. ', '')}`,
+      );
+    });
   }
 
   /** Sends the receipt currently rendered in the modal to the thermal printer. */
-  private sendReceiptToPrinter(): void {
+  private async sendReceiptToPrinter(): Promise<void> {
     const ticket = this.lastPrintedTicket();
-    if (!ticket) return;
+    if (!ticket) throw new Error('Ticket preview is not available for printing.');
     const receiptElement = this.receiptContentRef()?.nativeElement;
-    if (!receiptElement) {
-      this.alertService.error('Printer Error', 'Ticket preview is not available for printing.');
-      return;
-    }
+    if (!receiptElement) throw new Error('Ticket preview is not available for printing.');
 
     this.isSendingToPrinter.set(true);
-    this.printerSetup
-      .printTicketImage(receiptElement)
-      .catch((err) => {
-        this.alertService.error(
-          'Printer Error',
-          err instanceof Error
-            ? err.message
-            : 'Ticket saved, but printing failed. Check the printer connection.',
-        );
-      })
-      .finally(() => this.isSendingToPrinter.set(false));
+    try {
+      await this.printerSetup.printTicketImage(receiptElement);
+    } finally {
+      this.isSendingToPrinter.set(false);
+    }
+  }
+
+  private describePrintFailure(error: unknown): {
+    reason: 'printer_disconnected' | 'paper_or_printer_error' | 'print_request_failed';
+    message: string;
+  } {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (/paper|out of paper|media|cover open/i.test(message)) {
+      return {
+        reason: 'paper_or_printer_error',
+        message:
+          'The printer reported a paper or cover problem. The ticket was voided and was not recorded. Reload the paper and check the printer before issuing a new ticket.',
+      };
+    }
+
+    if (
+      !this.printerSetup.isConnected() ||
+      (error instanceof DOMException &&
+        ['NetworkError', 'InvalidStateError', 'NotFoundError'].includes(error.name))
+    ) {
+      return {
+        reason: 'printer_disconnected',
+        message:
+          'The Bluetooth printer disconnected before completing the ticket request. The ticket was voided and was not recorded. Reconnect and check the paper before issuing a new ticket.',
+      };
+    }
+
+    return {
+      reason: 'print_request_failed',
+      message:
+        'The printer did not complete the ticket request. The ticket was voided and was not recorded. Check the Bluetooth connection, printer power, and paper before trying again.',
+    };
   }
 
   getDiscountPercent(category: string, settings: FareSettings | null = this.fareSettings()): number {

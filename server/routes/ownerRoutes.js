@@ -39,9 +39,9 @@ const localKey = (d) => {
 };
 
 const tripPassengerCountSql = `CASE
-  WHEN EXISTS (SELECT 1 FROM tickets tk WHERE tk.trip_id = t.id)
+  WHEN EXISTS (SELECT 1 FROM tickets tk WHERE tk.trip_id = t.id AND tk.status = 'issued')
     THEN (SELECT COALESCE(SUM(COALESCE(tk.passenger_count, 1)), 0)
-          FROM tickets tk WHERE tk.trip_id = t.id)
+          FROM tickets tk WHERE tk.trip_id = t.id AND tk.status = 'issued')
   WHEN t.ticket_number_start ~ '^[0-9]+$'
     AND t.ticket_number_end ~ '^[0-9]+$'
     THEN GREATEST(t.ticket_number_end::integer - t.ticket_number_start::integer + 1, 0)
@@ -246,6 +246,7 @@ router.get("/dashboard", async (req, res) => {
        JOIN remittances rm ON rm.id = t.remittance_id
        WHERE rm.status = 'approved'
          AND rm.date BETWEEN :from AND :to
+         AND tk.status = 'issued'
          AND t.status <> 'cancelled'
        GROUP BY t.route_id, COALESCE(NULLIF(tk.dropping_point, ''), 'Unknown')
        ORDER BY revenue DESC`,
@@ -269,7 +270,8 @@ router.get("/dashboard", async (req, res) => {
       `SELECT EXTRACT(HOUR FROM issued_at AT TIME ZONE 'Asia/Manila')::int AS hour,
               SUM(COALESCE(passenger_count, 1)) AS ticket_count
        FROM tickets
-       WHERE issued_at BETWEEN :start AND :end
+       WHERE status = 'issued'
+         AND issued_at BETWEEN :start AND :end
          AND EXTRACT(HOUR FROM issued_at AT TIME ZONE 'Asia/Manila') BETWEEN 4 AND 21
        GROUP BY EXTRACT(HOUR FROM issued_at AT TIME ZONE 'Asia/Manila')::int
        ORDER BY hour ASC`,
@@ -688,7 +690,8 @@ router.get("/forecast", async (req, res) => {
                 EXTRACT(HOUR FROM issued_at AT TIME ZONE 'Asia/Manila')::int AS hour,
                 SUM(COALESCE(passenger_count, 1)) AS daily_count
          FROM tickets
-         WHERE issued_at >= :since
+         WHERE status = 'issued'
+           AND issued_at >= :since
            AND EXTRACT(HOUR FROM issued_at AT TIME ZONE 'Asia/Manila') BETWEEN 4 AND 21
          GROUP BY DATE(issued_at AT TIME ZONE 'Asia/Manila'), EXTRACT(HOUR FROM issued_at AT TIME ZONE 'Asia/Manila')
        ) sub

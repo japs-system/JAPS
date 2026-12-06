@@ -157,7 +157,7 @@ const getAssignedTrips = async (req, res) => {
           include: [
             [
               sequelize.literal(
-                '(SELECT COUNT(*) FROM tickets AS tk WHERE tk.trip_id = "Trip"."id")',
+                '(SELECT COUNT(*) FROM tickets AS tk WHERE tk.trip_id = "Trip"."id" AND tk.status = \'issued\')',
               ),
               "ticket_count",
             ],
@@ -181,6 +181,8 @@ const getAssignedTrips = async (req, res) => {
           },
           {
             model: Ticket,
+            where: { status: "issued" },
+            required: false,
             attributes: [
               "id",
               "ticket_number",
@@ -221,9 +223,15 @@ const getAssignedTrips = async (req, res) => {
         include: [
           [
             sequelize.literal(
-              '(SELECT COALESCE(SUM(tk.passenger_count), 0) FROM tickets AS tk WHERE tk.trip_id = "Trip"."id")',
+              '(SELECT COALESCE(SUM(tk.passenger_count), 0) FROM tickets AS tk WHERE tk.trip_id = "Trip"."id" AND tk.status = \'issued\')',
             ),
             "ticket_passenger_count",
+          ],
+          [
+            sequelize.literal(
+              '(SELECT COALESCE(SUM(tk.passenger_count), 0) FROM tickets AS tk WHERE tk.trip_id = "Trip"."id")',
+            ),
+            "ticket_number_count",
           ],
         ],
       },
@@ -606,57 +614,169 @@ const printTicket = async (req, res) => {
         dropping_km: droppingStop.km_from_origin,
         distance_km,
         fare,
-        issued_at: new Date(),
+        issued_at: null,
+        status: "pending_print",
       },
       { transaction },
     );
-
-    // 3. Update Trip Grand Total
-    const newGrandTotal = Number(trip.grand_total) + Number(fare);
-
-    // 4. Update Ticket Number Range
-    const ticketStart = trip.ticket_number_start ?? String(ticketNumberStart);
-    const ticketEnd = String(ticketNumberEnd);
-
-    await trip.update(
-      {
-        grand_total: newGrandTotal,
-        ticket_number_start: ticketStart,
-        ticket_number_end: ticketEnd,
-      },
-      { transaction },
-    );
-
-    // 5. Increment the trip's passenger count for each category on the ticket
-    const passengerCounts = [];
-    for (const { category, quantity } of passengers) {
-      const [pc] = await PassengerCount.findOrCreate({
-        where: { trip_id: id, category },
-        defaults: { count: 0 },
-        transaction,
-      });
-      await pc.increment("count", { by: quantity, transaction });
-      await pc.reload({ transaction });
-      passengerCounts.push(pc);
-    }
 
     await transaction.commit();
 
     return res.json({
-      message: "Ticket printed successfully.",
+      message: "Ticket is ready to print.",
       ticket,
       trip: {
         id: trip.id,
-        grand_total: newGrandTotal,
-        ticket_number_start: ticketStart,
-        ticket_number_end: ticketEnd,
+        grand_total: trip.grand_total,
+        ticket_number_start: trip.ticket_number_start,
+        ticket_number_end: trip.ticket_number_end,
       },
-      passengerCounts,
     });
   } catch (error) {
     await transaction.rollback();
     console.error("Error printing ticket:", error);
     return res.status(500).json({ message: "Internal server error." });
+  }
+};
+
+const getTicketForConductor = async (ticketId, conductorId, transaction) => {
+  const ticket = await Ticket.findByPk(ticketId, { transaction });
+  if (!ticket) return { error: "Ticket not found." };
+
+  const trip = await Trip.findOne({
+    where: { id: ticket.trip_id, conductor_id: conductorId },
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (!trip) return { error: "Ticket not found." };
+
+  const lockedTicket = await Ticket.findByPk(ticketId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  return { ticket: lockedTicket, trip };
+};
+
+// POST /api/conductor/tickets/:id/confirm-print
+// Only account for fares after the conductor confirms that paper came out.
+const confirmTicketPrint = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const result = await getTicketForConductor(req.params.id, req.user.id, transaction);
+    if (result.error) {
+      await transaction.rollback();
+      return res.status(404).json({ message: result.error });
+    }
+
+    const { ticket, trip } = result;
+    if (ticket.status === "issued") {
+      await transaction.commit();
+      return res.json({ ticket, trip });
+    }
+    if (ticket.status !== "pending_print") {
+      await transaction.rollback();
+      return res.status(409).json({ message: "This ticket has already been voided." });
+    }
+    const [ticketNumberStart, ticketNumberEnd] = ticket.ticket_number
+      .split("-")
+      .map(Number);
+    const tripStart =
+      trip.ticket_number_start === null ? Number.NaN : Number(trip.ticket_number_start);
+    const tripEnd =
+      trip.ticket_number_end === null ? Number.NaN : Number(trip.ticket_number_end);
+    const newGrandTotal = Number(trip.grand_total) + Number(ticket.fare);
+
+    await trip.update(
+      {
+        grand_total: newGrandTotal,
+        ticket_number_start: Number.isFinite(tripStart)
+          ? String(Math.min(tripStart, ticketNumberStart))
+          : String(ticketNumberStart),
+        ticket_number_end: Number.isFinite(tripEnd)
+          ? String(Math.max(tripEnd, ticketNumberEnd))
+          : String(ticketNumberEnd),
+      },
+      { transaction },
+    );
+
+    for (const { category, quantity } of ticket.passengers ?? []) {
+      const [passengerCount] = await PassengerCount.findOrCreate({
+        where: { trip_id: trip.id, category },
+        defaults: { count: 0 },
+        transaction,
+      });
+      await passengerCount.increment("count", { by: quantity, transaction });
+    }
+
+    await ticket.update(
+      { status: "issued", issued_at: new Date() },
+      { transaction },
+    );
+    await transaction.commit();
+
+    return res.json({
+      ticket,
+      trip: {
+        id: trip.id,
+        grand_total: newGrandTotal,
+        ticket_number_start: trip.ticket_number_start,
+        ticket_number_end: trip.ticket_number_end,
+      },
+    });
+  } catch (error) {
+    if (!transaction.finished) await transaction.rollback();
+    console.error("Error confirming printed ticket:", error);
+    return res.status(500).json({ message: "Could not record the printed ticket." });
+  }
+};
+
+// POST /api/conductor/tickets/:id/void-print
+// Pending tickets have not affected trip totals or passenger counts, so voiding
+// them leaves no financial or passenger-count residue.
+const voidTicketPrint = async (req, res) => {
+  const allowedReasons = new Set([
+    "printer_disconnected",
+    "paper_or_printer_error",
+    "print_request_failed",
+  ]);
+  if (!allowedReasons.has(req.body?.reason)) {
+    return res.status(400).json({ message: "A valid printer failure reason is required." });
+  }
+
+  const transaction = await sequelize.transaction();
+  try {
+    const result = await getTicketForConductor(req.params.id, req.user.id, transaction);
+    if (result.error) {
+      await transaction.rollback();
+      return res.status(404).json({ message: result.error });
+    }
+
+    const { ticket } = result;
+    if (ticket.status === "voided") {
+      await transaction.commit();
+      return res.json({ ticket });
+    }
+    if (ticket.status !== "pending_print") {
+      await transaction.rollback();
+      return res.status(409).json({
+        message: "An issued ticket cannot be voided through the printer-failure flow.",
+      });
+    }
+
+    await ticket.update(
+      {
+        status: "voided",
+        void_reason: req.body.reason,
+        voided_at: new Date(),
+      },
+      { transaction },
+    );
+    await transaction.commit();
+    return res.json({ ticket });
+  } catch (error) {
+    if (!transaction.finished) await transaction.rollback();
+    console.error("Error voiding unprinted ticket:", error);
+    return res.status(500).json({ message: "Could not void the unprinted ticket." });
   }
 };
 
@@ -667,7 +787,7 @@ const getTickets = async (req, res) => {
     const conductorId = req.user.id;
     const { tripId } = req.query;
 
-    const where = {};
+    const where = { status: "issued" };
     if (tripId) {
       // Verify trip belongs to conductor
       const trip = await Trip.findOne({
@@ -719,7 +839,12 @@ const getTickets = async (req, res) => {
         ...(tripId ? { id: tripId } : {}),
       },
       include: [
-        { model: Ticket, attributes: ["id"], required: false },
+        {
+          model: Ticket,
+          where: { status: "issued" },
+          attributes: ["id"],
+          required: false,
+        },
         { model: BusModel, attributes: ["id", "bus_number", "plate_number"] },
         {
           model: Route,
@@ -760,11 +885,13 @@ const applyManualTripEntries = async (trips, manualTrips, transaction) => {
     const trip = trips.find((t) => t.id === Number(entry?.trip_id));
     if (!trip) return "A manually encoded trip is not part of this remittance.";
 
-    const ticketCount = await Ticket.count({ where: { trip_id: trip.id }, transaction });
+    const ticketCount = await Ticket.count({
+      where: { trip_id: trip.id, status: "issued" },
+      transaction,
+    });
     if (ticketCount > 0) {
       return `Trip #${trip.trip_number} already has issued tickets — its totals come from those tickets.`;
     }
-
     const collection = Number(entry.collection);
     if (!Number.isFinite(collection) || collection < 0) {
       return `Enter a valid cash collection for trip #${trip.trip_number}.`;
@@ -882,6 +1009,7 @@ const submitRemittance = async (req, res) => {
         departure_time: { [Op.gte]: remittanceDay.start, [Op.lt]: remittanceDay.endExclusive },
       },
       transaction,
+      lock: transaction.LOCK.UPDATE,
     });
 
     if (trips.length !== trip_ids.length) {
@@ -889,6 +1017,20 @@ const submitRemittance = async (req, res) => {
       return res
         .status(400)
         .json({ message: "Selected trips must be completed, unremitted trips for the selected bus and date." });
+    }
+
+    const pendingTicketCount = await Ticket.count({
+      where: {
+        trip_id: { [Op.in]: trips.map((trip) => trip.id) },
+        status: "pending_print",
+      },
+      transaction,
+    });
+    if (pendingTicketCount > 0) {
+      await transaction.rollback();
+      return res.status(409).json({
+        message: "A ticket print is still being confirmed or voided. Resolve it before submitting this remittance.",
+      });
     }
 
     const manualError = await applyManualTripEntries(
@@ -1231,6 +1373,8 @@ module.exports = {
   savePassengerCounts,
   getRouteStopsForConductor,
   printTicket,
+  confirmTicketPrint,
+  voidTicketPrint,
   getTickets,
   submitRemittance,
   resubmitRemittance,

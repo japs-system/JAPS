@@ -7,6 +7,8 @@ const {
   savePassengerCounts,
   getRouteStopsForConductor,
   printTicket,
+  confirmTicketPrint,
+  voidTicketPrint,
   getTickets,
   submitRemittance,
   resubmitRemittance,
@@ -26,6 +28,8 @@ router.get("/trips/:id/passenger-counts", getTripPassengerCounts);
 router.post("/trips/:id/passenger-counts", savePassengerCounts);
 router.get("/routes/:routeId/stops", getRouteStopsForConductor);
 router.post("/trips/:id/tickets", printTicket);
+router.post("/tickets/:id/confirm-print", confirmTicketPrint);
+router.post("/tickets/:id/void-print", voidTicketPrint);
 router.get("/tickets", getTickets);
 router.get("/remittances", getRemittances);
 router.get("/remittances/:id", getRemittanceById);

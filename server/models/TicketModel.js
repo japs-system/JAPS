@@ -65,8 +65,21 @@ module.exports = (sequelize) => {
       },
       issued_at: {
         type: DataTypes.DATE,
-        allowNull: false,
+        allowNull: true,
         defaultValue: DataTypes.NOW,
+      },
+      status: {
+        type: DataTypes.ENUM("pending_print", "issued", "voided"),
+        allowNull: false,
+        defaultValue: "issued",
+      },
+      void_reason: {
+        type: DataTypes.STRING(255),
+        allowNull: true,
+      },
+      voided_at: {
+        type: DataTypes.DATE,
+        allowNull: true,
       },
     },
     {

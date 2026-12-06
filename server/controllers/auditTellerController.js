@@ -164,6 +164,8 @@ const getRemittanceById = async (req, res) => {
             },
             {
               model: Ticket,
+              where: { status: "issued" },
+              required: false,
               attributes: [
                 "id",
                 "ticket_number",
