@@ -7,6 +7,7 @@ const EXPENSE_COLUMNS = [
   ["diesel", "Diesel (Half)"],
   ["caller_grand_terminal", "Caller (Grand Terminal)"],
   ["caller_calamba_terminal", "Caller (Calamba Terminal)"],
+  ["miscellaneous", "Miscellaneous"],
 ];
 
 const numeric = (value) => Number(value) || 0;
@@ -22,6 +23,12 @@ function buildMonthlyBusReport(remittances, month) {
       day: index + 1,
       grossIncome: 0,
       expenses,
+      driverCommission: 0,
+      conductorCommission: 0,
+      bonusAllowance: 0,
+      otherDeductions: 0,
+      cashDeposit: 0,
+      netCollection: 0,
       remittance: 0,
       totalExpenses: 0,
       totalRevenue: 0,
@@ -38,6 +45,12 @@ function buildMonthlyBusReport(remittances, month) {
     if (!day) continue;
 
     day.grossIncome += numeric(remittance.gross_income);
+    day.driverCommission += numeric(remittance.driver_commission);
+    day.conductorCommission += numeric(remittance.conductor_commission);
+    day.bonusAllowance += numeric(remittance.bonus_allowance);
+    day.otherDeductions += numeric(remittance.other_deductions);
+    day.cashDeposit += numeric(remittance.cash_deposit);
+    day.netCollection += numeric(remittance.net_collection);
     day.remittance += numeric(remittance.cash_received);
     day.totalRevenue += numeric(remittance.net_collection) + numeric(remittance.cash_deposit);
 
@@ -58,10 +71,25 @@ function buildMonthlyBusReport(remittances, month) {
     days,
     totals: days.reduce(
       (totals, day) => ({
+        driverCommission: totals.driverCommission + day.driverCommission,
+        conductorCommission: totals.conductorCommission + day.conductorCommission,
+        bonusAllowance: totals.bonusAllowance + day.bonusAllowance,
+        otherDeductions: totals.otherDeductions + day.otherDeductions,
+        cashDeposit: totals.cashDeposit + day.cashDeposit,
+        netCollection: totals.netCollection + day.netCollection,
         totalExpenses: totals.totalExpenses + day.totalExpenses,
         totalRevenue: totals.totalRevenue + day.totalRevenue,
       }),
-      { totalExpenses: 0, totalRevenue: 0 },
+      {
+        driverCommission: 0,
+        conductorCommission: 0,
+        bonusAllowance: 0,
+        otherDeductions: 0,
+        cashDeposit: 0,
+        netCollection: 0,
+        totalExpenses: 0,
+        totalRevenue: 0,
+      },
     ),
   };
 }

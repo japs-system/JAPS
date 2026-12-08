@@ -1200,7 +1200,12 @@ router.get("/reports/monthly-bus", async (req, res) => {
       "Day",
       "Gross Income",
       ...MONTHLY_BUS_EXPENSE_COLUMNS.map(([, label]) => label),
-      "Remittance",
+      "Driver %",
+      "Conductor %",
+      "Bonus/Allowance",
+      "Others",
+      "Cash Deposit",
+      "Net Collection",
     ];
     const headerRow = worksheet.getRow(6);
     heads.forEach((head, index) => {
@@ -1223,7 +1228,12 @@ router.get("/reports/monthly-bus", async (req, res) => {
         day.day,
         day.grossIncome,
         ...MONTHLY_BUS_EXPENSE_COLUMNS.map(([type]) => day.expenses[type]),
-        day.remittance,
+        day.driverCommission,
+        day.conductorCommission,
+        day.bonusAllowance,
+        day.otherDeductions,
+        day.cashDeposit,
+        day.netCollection,
       ];
       values.forEach((value, cellIndex) => {
         const cell = row.getCell(cellIndex + 1);
@@ -1234,24 +1244,6 @@ router.get("/reports/monthly-bus", async (req, res) => {
           cell.alignment = { horizontal: "right" };
         }
       });
-    });
-
-    const firstTotalRow = firstDataRow + report.days.length + 1;
-    [
-      ["Total Expenses", report.totals.totalExpenses],
-      ["Total Revenue", report.totals.totalRevenue],
-    ].forEach(([label, value], index) => {
-      const row = worksheet.getRow(firstTotalRow + index);
-      worksheet.mergeCells(firstTotalRow + index, 1, firstTotalRow + index, heads.length - 1);
-      row.getCell(1).value = label;
-      row.getCell(1).font = { bold: true };
-      row.getCell(1).border = BOX;
-      const amount = row.getCell(heads.length);
-      amount.value = value;
-      amount.font = { bold: true };
-      amount.numFmt = ACCT;
-      amount.alignment = { horizontal: "right" };
-      amount.border = BOX;
     });
 
     const safeBusNumber = String(bus.bus_number).replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -1270,5 +1262,6 @@ router.get("/reports/monthly-bus", async (req, res) => {
       return res.status(500).json({ message: "Internal server error." });
   }
 });
+
 
 module.exports = router;
